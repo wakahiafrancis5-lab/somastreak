@@ -1,0 +1,2 @@
+{% extends "base.html" %}{% load soma %}{% block title %}Join {{ r.name }}{% endblock %}
+{% block content %}<form method="post" class="card stack" style="max-width:480px;margin:20px auto;text-align:center;justify-items:center">{% csrf_token %}{% korongo "happy" request.user.hat request.user.color "mini" %}<h1>{{ r.emoji }} {{ r.name }}</h1><p class="mute">{{ n }} member{{ n|pluralize }} waiting. If you join, they see your daily goal, streak and how long you study.</p><button class="btn wide">Join the room</button><a href="{% url 'home' %}">Not today</a></form>{% endblock %}

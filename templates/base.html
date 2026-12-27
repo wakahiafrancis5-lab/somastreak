@@ -1,0 +1,51 @@
+{% load static soma %}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>{% block title %}{{ APP_NAME }}{% endblock %}</title>
+<meta name="description" content="Study, keep the streak, get the degree.">
+<meta name="theme-color" content="#ffc21a">
+<script>try{var t=localStorage.theme}catch(e){}document.documentElement.dataset.theme=t||(matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light")</script>
+<link rel="stylesheet" href="{% static 'css/app.css' %}">
+<link rel="icon" href="{% static 'img/icon-192.png' %}">
+<link rel="apple-touch-icon" href="{% static 'img/icon-192.png' %}">
+<link rel="manifest" href="{% url 'manifest' %}">
+</head>
+<body data-csrf="{{ csrf_token }}">
+{% block body %}
+<div class="shell">
+  {% with n=request.resolver_match.url_name %}
+  <nav class="nav" aria-label="Main">
+    <a class="brand" href="{% url 'home' %}">Soma<b>Streak</b></a>
+    <a class="item" href="{% url 'home' %}" {% if n == "home" %}aria-current="page"{% endif %}><i>🏠</i>Today</a>
+    <a class="item" href="{% url 'units' %}" {% if n == "units" or n == "unit" %}aria-current="page"{% endif %}><i>📚</i>Courses</a>
+    <a class="item desk" href="{% url 'library' %}" {% if n == "library" or n == "upload" %}aria-current="page"{% endif %}><i>🗂️</i>Library</a>
+    <a class="item" href="{% url 'rooms' %}" {% if n == "rooms" or n == "room" or n == "report" %}aria-current="page"{% endif %}><i>🤝</i>Rooms</a>
+    <a class="item" href="{% url 'people' %}" {% if n == "people" or n == "person" %}aria-current="page"{% endif %}><i>🏆</i>Everyone</a>
+    <a class="item desk" href="{% url 'shop' %}" {% if n == "shop" %}aria-current="page"{% endif %}><i>🛍️</i>Shop</a>
+    <a class="item" href="{% url 'profile' %}" {% if n == "profile" %}aria-current="page"{% endif %}><i>🪶</i>Me</a>
+    <div class="foot">
+      <button class="link" data-theme-toggle>Light / dark</button>
+      <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="link">Log out</button></form>
+    </div>
+  </nav>
+  {% endwith %}
+  <div>
+    <header class="top">
+      <a class="brand" href="{% url 'home' %}">Soma<b>Streak</b></a>
+      <a class="stat num {% if not today.completed_at %}off{% endif %}" href="{% url 'profile' %}" title="{% if today.completed_at %}Streak safe today{% else %}Not safe yet today{% endif %}">🔥 {{ request.user.live_streak }}<span class="sr"> day streak</span></a>
+      <a class="stat num" href="{% url 'shop' %}" title="Coins">🪙 {{ request.user.coins }}<span class="sr"> coins</span></a>
+      <a class="stat num" href="{% url 'people' %}" title="XP">⚡ {{ request.user.xp }}<span class="sr"> XP</span></a>
+    </header>
+    <main>{% block content %}{% endblock %}</main>
+  </div>
+</div>
+{% endblock %}
+<div class="toasts" role="status">{% for m in messages %}<div class="toast {{ m.tags }}">{{ m }}</div>{% endfor %}</div>
+<dialog class="party" aria-labelledby="party-t">{% korongo "happy" request.user.hat|default:"cap" request.user.color|default:"#ffc21a" %}<h2 id="party-t"></h2><p class="mute" id="party-p"></p><button class="btn wide" style="margin-top:18px" autofocus>Keep going</button></dialog>
+{{ events|default:""|json_script:"events" }}
+<script src="{% static 'js/app.js' %}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

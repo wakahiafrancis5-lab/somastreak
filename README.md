@@ -1,0 +1,61 @@
+# SomaStreak
+
+Study app for university students: read your notes on the site, hit a daily goal, keep the streak, and bet your friends you won't break it. Django 5.2 with templates and plain JavaScript. No React, no build step.
+
+## Run it
+
+You need Python 3.10 or newer.
+
+**Windows:** double-click `setup.bat` once, then `start.bat` every time you want to open it.
+
+**Mac, Linux, or by hand:**
+
+```bash
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+python manage.py migrate
+python manage.py createsuperuser # your admin account
+python manage.py runserver
+```
+
+- Students: http://localhost:8000. Enter a name and reg number.
+- Admin: http://localhost:8000/admin/. You can fix titles, reorder, hide or delete anything there.
+- Run the tests: `python manage.py test`
+
+## Rules of the game
+
+| Thing | How it works |
+|---|---|
+| Timer | The browser pings every 15 seconds while the page is visible and in use. The server counts the real time between pings, so extra tabs earn nothing. Leaving, closing, 5 idle minutes or no internet pauses it. |
+| Streak | Goes up once the daily goal is reached. A day resets at midnight, `TIME_ZONE`. |
+| Changing the goal | Takes effect tomorrow, so nobody shrinks today's goal at 11:58pm. |
+| Sick note | Covers one missed day automatically. New students get one, then one every 7 streak days (max 3), or buy with coins. Doesn't count in bets. |
+| Bets | Everyone joins before the start date. Each day needs your own goal **and** the bet's minimum minutes. Break it and you owe the stake, shared among survivors. The app only keeps score; no money moves through it. Someone else in the bet confirms payment. |
+| Posting | Type a course code and title, then pick many files. `cpe324` and `CPE-324` land on the same shelf. A new code opens a new shelf. The first title for a code wins; an admin can edit it. The same file is never stored twice on one shelf. |
+| Uploads | PDF, JPG, PNG, WebP, up to 50 MB each. Photos are shrunk in the browser first. Only logged-in users can open them. Three reports hide a material until an admin clears it. |
+
+## Where to change things
+
+| Want to change | File |
+|---|---|
+| Korongo's jokes | `study/remarks.py` |
+| XP, coins, quests, badges, shop, nudges | `study/game.py` |
+| Colours and style | top of `static/css/app.css` |
+| Timer, streak logic | `study/services.py` |
+| Bets and monthly report | `rooms/services.py` |
+| Limits (upload size, idle time) | bottom of `config/settings.py` |
+
+## Login and safety
+
+A name and reg number are not secret, so anyone who knows both can log in as that student. Each student can set a PIN under **Me**, and must set one before betting. Admins can reset a forgotten PIN: Users, select, "Reset PIN". Reg numbers are never shown to other students. Admin accounts can't use the quick login.
+
+The timer shows that a page was open and in use. It can't prove someone was reading.
+
+## Go live
+
+See [DEPLOY.md](DEPLOY.md): Railway runs the app, Supabase keeps the database and the files.
+
+The starting courses (CPE 312, CPE 315, CPE 324) are added by `study/migrations/0003_first_courses.py`.
+
+Bundled: PDF.js (Apache 2.0), Fredoka and Figtree fonts (SIL OFL).

@@ -1,0 +1,58 @@
+"""Runs before the server starts on every deploy. Safe to repeat."""
+import os
+
+from django.conf import settings
+from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
+from django.core.management import call_command
+from django.core.management.base import BaseCommand, CommandError
+from django.db import connection
+
+from accounts.models import User, clean_reg
+
+
+class Command(BaseCommand):
+    help = "Migrate, lock tables, check file storage and create the first admin."
+
+    def handle(self, *args, **options):
+        call_command("migrate", interactive=False, verbosity=1)
+        self.lock_tables()
+        self.check_storage()
+        self.first_admin()
+
+    def lock_tables(self):
+        """
+        Supabase can expose the public schema through its own web API. Row level security with no
+        policies shuts that door. Django connects as the table owner, so it is not affected.
+        """
+        if connection.vendor != "postgresql":
+            return
+        with connection.cursor() as c:
+            c.execute("SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+                      "WHERE n.nspname = current_schema() AND c.relkind = 'r' AND NOT c.relrowsecurity "
+                      "AND pg_get_userbyid(c.relowner) = current_user")
+            names = [r[0] for r in c.fetchall()]
+            for n in names:
+                c.execute(f"ALTER TABLE {connection.ops.quote_name(n)} ENABLE ROW LEVEL SECURITY")
+        self.stdout.write(f"Tables locked: {len(names)} new")
+
+    def check_storage(self):
+        if not settings.SUPABASE["BUCKET"]:
+            return
+        try:
+            name = default_storage.save("deploy-check.txt", ContentFile(b"ok"))
+            default_storage.delete(name)
+        except Exception as e:
+            raise CommandError(
+                f"Can't write to the Supabase bucket '{settings.SUPABASE['BUCKET']}'. Check the bucket name, "
+                f"endpoint, region and S3 keys. Details: {e}") from e
+        self.stdout.write("File storage works")
+
+    def first_admin(self):
+        name, password = clean_reg(os.environ.get("ADMIN_USERNAME")), os.environ.get("ADMIN_PASSWORD")
+        if not (name and password) or User.objects.filter(is_superuser=True).exists():
+            return
+        if User.objects.filter(username=name).exists():
+            raise CommandError("ADMIN_USERNAME is already a student. Pick another one.")
+        User.objects.create_superuser(name, password=password, display_name="Admin")
+        self.stdout.write(f"Admin created: {name}")

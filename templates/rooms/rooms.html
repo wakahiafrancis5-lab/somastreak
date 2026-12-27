@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% block title %}Rooms · {{ APP_NAME }}{% endblock %}
+{% block content %}<div class="stack"><div><h1>Study rooms</h1><p class="mute">Your people. They see your progress, you see theirs, somebody gets fined.</p></div>
+{% if rooms %}<div class="grid">{% for r in rooms %}<a class="card row" href="{% url 'room' r.pk %}"><span style="font-size:2rem">{{ r.emoji }}</span><div class="grow"><h3>{{ r.name }}</h3><p class="small mute">{{ r.n }} member{{ r.n|pluralize }}</p></div></a>{% endfor %}</div>{% endif %}
+<div class="cols"><form method="post" class="card stack">{% csrf_token %}<h2>Open a new room</h2>{% for f in form %}{% include "partials/field.html" with field=f %}{% endfor %}<button class="btn">Create room</button></form>
+<form method="post" action="{% url 'enter_code' %}" class="card stack">{% csrf_token %}<h2>Got a code?</h2><div><label for="c">Room code or link</label><input id="c" name="code" placeholder="K7PQ2XM" autocapitalize="characters" required></div><button class="btn ghost">Join room</button></form></div></div>{% endblock %}

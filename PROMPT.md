@@ -1,0 +1,42 @@
+# The prompt
+
+Paste this into Claude to rebuild the app from zero. To extend this project instead, attach it and use the short prompt at the bottom.
+
+---
+
+Build a complete, runnable Django project called **SomaStreak**: a fun study site that gets university students to read every day and finish their degree. Give me working code, not an outline.
+
+**Stack.** Django 5 with templates, plain CSS and plain JavaScript. No React and no build step. SQLite in development. In production: Railway from a Dockerfile, with Postgres and a private file bucket on Supabase. Mobile first, because most students use phones on slow data. Time zone Africa/Nairobi.
+
+**Getting in.** A student types their name and registration number and is in. First time creates the account; next time both must match. Offer an optional PIN, required before joining a bet. Never show reg numbers to other students. First visit: set a daily goal and pick courses.
+
+**Studying.** Start with three courses: CPE 312 Fluid Mechanics, CPE 315 Particle Technology, CPE 324 Mass Transfer. Each course is a shelf in the library and shows its materials as a winding path of big round buttons. PDFs and photos open inside the site with PDF.js and resume at the last page.
+
+**Posting.** Any student types a course code and course title, then selects many files at once. They go to that course's shelf; a new code opens a new shelf. `cpe324` and `CPE-324` are the same course. Several photos can form one paper. Send files one by one with progress and retry, shrink photos in the browser, skip files already on the shelf, check real file contents, and hide a material after three reports.
+
+**Timer.** It runs only while the reading page is visible and in use. It pauses when the student leaves, closes the tab, goes offline or is idle for 5 minutes, and continues later the same day. The server must calculate the time, so changing the clock or opening many tabs earns nothing.
+
+**Streak.** Reaching the daily goal adds one day. Missing it resets the streak. Goal changes start tomorrow. Keep one record per student per day as the source of truth.
+
+**Everyone.** A page where all students see each other's goal, progress today, streak and weekly XP, and who is studying right now.
+
+**Rooms.** Create a room and invite friends by link, code or WhatsApp. Show live progress, the last 7 days, and a monthly report with a day-by-day grid.
+
+**Bets.** Members opt in before the start date to a stake, a minimum number of minutes a day and a length. Whoever misses a day owes the stake, split among survivors. Today is never judged until it is over. The app only keeps score and never handles money. The person who owes cannot mark it paid.
+
+**More features.** XP with funny level titles, coins, three daily quests, sick notes that save a streak (not in bets), badges, exam countdown, course quizzes written by students, one funny preset nudge per friend per day, a shop for mascot outfits, a study heatmap, dark mode.
+
+**Look.** The energy of Duolingo (chunky buttons, confetti, a mascot with opinions) but original: matatu yellow on dark ink, and a judgmental marabou stork called Korongo, drawn in SVG.
+
+**Voice.** Korongo's remarks depend on the time, progress, streak and exams. Teasing, never cruel. Examples:
+- 9pm, nothing studied: "I thought you were going to laze around all day long. Anyway, let's save the semester."
+- Morning: "Hello Peter. That degree won't earn itself."
+- Came back to the tab: "Was WhatsApp worth it? Continue."
+
+**Finish line.** Include migrations, admin, a deployment guide, automated tests for the timer, streaks, bets, login and uploads, and a README. Run the tests and click through it in a browser before you say it's done.
+
+---
+
+## Short prompt for adding to this project
+
+> This is SomaStreak, a Django 5 project with templates and no React. Read `README.md`, `study/services.py`, `study/game.py` and `rooms/services.py` first. Keep the existing style and Korongo's voice. Add: **[your feature]**. Write tests for it and run the whole test suite.

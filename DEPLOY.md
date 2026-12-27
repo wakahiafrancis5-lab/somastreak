@@ -1,0 +1,68 @@
+# Put it online: Railway + Supabase
+
+Railway runs the app. Supabase keeps the database and the uploaded files, so nothing is lost when you redeploy.
+
+## 1. Supabase
+
+1. Create a project at supabase.com. Pick a region in Europe, the closest to Kenya that Railway also has. Choose a database password with **letters and numbers only**, because symbols break the connection link.
+2. **Storage > New bucket**. Name it `materials`. Leave **Public** switched **off**.
+3. **Storage settings > S3**: copy the **endpoint** and **region**, then create an **access key**. The secret is shown once, so copy it now.
+4. Click **Connect** at the top and copy the **Session pooler** link (port `5432`). Put your password in it. Don't use "Direct connection": on the free plan it needs IPv6.
+
+## 2. GitHub
+
+```bash
+git init
+git add .
+git commit -m "SomaStreak"
+git branch -M main
+git remote add origin https://github.com/YOU/YOUR-REPO.git
+git push -u origin main
+```
+
+`.gitignore` already keeps your `.env`, database and uploads out. Never put real keys in `.env.example`.
+
+## 3. Railway
+
+1. **New Project > Deploy from GitHub repo**, and pick the repo. It finds the `Dockerfile` by itself. The first deploy fails until the variables exist. That's expected.
+2. Open the service, **Variables > Raw Editor**, and paste this with your own values:
+
+```
+SECRET_KEY=
+DATABASE_URL=
+SUPABASE_S3_ENDPOINT=
+SUPABASE_S3_REGION=
+SUPABASE_S3_ACCESS_KEY=
+SUPABASE_S3_SECRET_KEY=
+SUPABASE_BUCKET=materials
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD=
+```
+
+   Make a `SECRET_KEY` with: `python -c "import secrets; print(secrets.token_urlsafe(50))"`
+
+3. **Settings > Networking > Generate Domain**. That's the link you share.
+4. **Settings > Deploy > Healthcheck Path**: `/healthz`. Keep replicas at 1.
+5. Deploy. The log should say `File storage works` and `Admin created`.
+6. Log in at `/admin/`, then delete `ADMIN_PASSWORD` from the variables.
+
+Every later `git push` redeploys and updates the database by itself.
+
+## If it fails, read the deploy log
+
+| Log says | Fix |
+|---|---|
+| `Set DATABASE_URL and the SUPABASE_* variables` | A variable is missing. |
+| `Can't write to the Supabase bucket` | Wrong bucket name, endpoint, region or key. |
+| `password authentication failed` | Wrong password in `DATABASE_URL`. |
+| `Network is unreachable` | You used the direct link. Use the Session pooler. |
+| Page says `Bad Request (400)` | Using your own domain? Set `ALLOWED_HOSTS=yourdomain.com`. |
+
+## Watch the free limits (checked December 2026)
+
+- Supabase Free holds 1 GB of files, 50 MB per file, and 5 GB of downloads a month. At about 5 MB a PDF, that's roughly 200 PDFs.
+- Supabase Free pauses a project after a week with no activity. Restore it from the dashboard.
+- Railway Free sleeps when idle, so the first visit is slow. Hobby stays on.
+- Check supabase.com/pricing and railway.com/pricing before you pay for anything.
+
+Download a copy of the files and database now and then, since the free plan has no backups.

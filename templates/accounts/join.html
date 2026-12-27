@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% load soma %}
+{% block body %}
+<div class="gate">
+  <div class="side">{% korongo "judge" %}<h1>That degree won't earn itself.</h1><p>Read. Keep the streak. Beat your friends.</p></div>
+  <form method="post" action="{% url 'join' %}">{% csrf_token %}<input type="hidden" name="next" value="{{ next }}">
+    <div><h2>Get in and study</h2><p class="mute">New here? Same form. We'll set you up.</p></div>
+    {% for e in form.non_field_errors %}<p class="err" role="alert">{{ e }}</p>{% endfor %}
+    {% include "partials/field.html" with field=form.name %}
+    {% include "partials/field.html" with field=form.reg %}
+    {% if show_pin %}{% include "partials/field.html" with field=form.pin %}
+    {% else %}<details><summary class="link">I set a PIN</summary>{% include "partials/field.html" with field=form.pin %}</details>{% endif %}
+    <button class="btn wide">Let me in</button>
+    <p class="small mute">Classmates see your name, goal and streak. Your reg number stays private.</p>
+  </form>
+</div>
+{% endblock %}

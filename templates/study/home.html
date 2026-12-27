@@ -1,0 +1,44 @@
+{% extends "base.html" %}{% load soma %}{% block title %}Today · {{ APP_NAME }}{% endblock %}
+{% block content %}
+<h1 class="sr">Today</h1>
+<div class="stack">
+  {% for n in nudges %}<div class="card row bet">{% avatar n.sender 44 %}<p class="grow"><b>{{ n.sender.first }} nudged you:</b> {{ n.text }}</p></div>{% endfor %}
+  <section class="stage">
+    {% korongo remark.mood request.user.hat request.user.color %}
+    <p class="bubble">{{ remark.text }}</p>
+    <div class="meter" style="grid-column:1/-1">
+      <div class="timeline"><span class="disp num">{{ log.seconds|clock }}</span><span class="mute">of {{ log.goal_minutes|hm }} today</span>
+        {% if tomorrow_goal %}<span class="pill y" style="color:inherit">{{ tomorrow_goal|hm }} from tomorrow</span>{% endif %}</div>
+      <div class="row"><div class="bar big y" role="progressbar" aria-valuenow="{{ log.percent }}" aria-valuemin="0" aria-valuemax="100" aria-label="Today's goal"><i style="width:{{ log.percent }}%"></i></div><b class="num">{{ log.percent }}%</b></div>
+      <div class="row wrap between" style="margin-bottom:12px">
+        <div class="week">{% for d in week %}<div class="day {% if d.level >= 3 %}hit{% elif d.level > 0 %}part{% endif %} {% if d.date == log.date %}now{% endif %}"><i>{% if d.level >= 3 %}🔥{% elif d.excused %}🩹{% endif %}</i>{{ d.date|date:"D"|slice:":1" }}</div>{% endfor %}</div>
+        {% if resume %}<a class="btn" href="{% url 'read' resume.material.pk %}">{% if resume.pk %}Continue{% else %}Start{% endif %} {{ resume.material.course.code }}</a>
+        {% else %}<a class="btn" href="{% url 'units' %}">Find something to read</a>{% endif %}
+      </div>
+    </div>
+  </section>
+
+  <div class="cols">
+    <div class="stack">
+      <section class="stack tight"><div class="head"><h2>My courses</h2><a href="{% url 'units' %}">Add or drop</a></div>
+        {% if courses %}<div class="grid">{% for c in courses %}<a class="card" href="{% url 'unit' c.pk %}"><div class="row"><span style="font-size:1.8rem">{{ c.emoji }}</span><div class="grow"><h3>{{ c.code }}</h3><p class="small mute">{{ c.title }}</p></div></div><div class="row" style="margin-top:12px"><div class="bar"><i style="width:{{ c.percent }}%"></i></div><span class="small mute num">{{ c.done }}/{{ c.total }}</span></div></a>{% endfor %}</div>
+        {% else %}<div class="empty"><p>No courses yet. You do go to this school, right?</p><a class="btn" href="{% url 'units' %}">Pick my courses</a></div>{% endif %}
+      </section>
+      <section class="stack tight"><div class="head"><h2>Study rooms</h2><a href="{% url 'rooms' %}">All rooms</a></div>
+        {% if rooms %}<div class="grid">{% for r in rooms %}<a class="card row" href="{% url 'room' r.pk %}"><span style="font-size:1.8rem">{{ r.emoji }}</span><div class="grow"><h3>{{ r.name }}</h3><p class="small mute">{{ r.n }} member{{ r.n|pluralize }}</p></div></a>{% endfor %}</div>
+        {% else %}<div class="empty"><p>Studying alone means nobody sees you quit. Fix that.</p><a class="btn" href="{% url 'rooms' %}">Create a room</a></div>{% endif %}
+      </section>
+    </div>
+    <div class="stack">
+      <section class="card stack"><h2>Today's quests</h2>
+        {% for q in quests %}<div class="quest"><span>{% if q.done %}✅{% else %}{{ q.icon }}{% endif %}</span><b>{{ q.text }}</b><div class="row"><div class="bar y"><i style="width:{{ q.percent }}%"></i></div><span class="small mute num">{{ q.have }}/{{ q.target }}</span></div></div>{% endfor %}
+        <p class="small mute">Each pays 5 coins and 10 XP.</p></section>
+      <section class="card stack tight"><h2>Exam countdown</h2>
+        {% for e in exams %}<div class="row"><span class="pill {% if e.days <= 7 %}bad{% else %}y{% endif %} num">{% if e.days == 0 %}today{% else %}{{ e.days }} day{{ e.days|pluralize }}{% endif %}</span><b class="grow">{{ e.course.code }} {{ e.kind }}</b><form method="post" action="{% url 'delete_exam' e.pk %}">{% csrf_token %}<button class="link" aria-label="Remove {{ e.course.code }} {{ e.kind }}">remove</button></form></div>
+        {% empty %}<p class="mute small">Nothing here. Either it's early or you're in denial.</p>{% endfor %}
+        {% if courses %}<details><summary class="btn ghost sm">Add an exam</summary><form method="post" action="{% url 'add_exam' %}" class="stack tight" style="margin-top:12px">{% csrf_token %}{% for f in exam_form %}{% include "partials/field.html" with field=f %}{% endfor %}<button class="btn sm">Start the countdown</button></form></details>{% endif %}
+      </section>
+    </div>
+  </div>
+</div>
+{% endblock %}

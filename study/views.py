@@ -1,0 +1,359 @@
+import logging
+import random
+from pathlib import Path
+
+from django.conf import settings
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.core.paginator import Paginator
+from django.db import transaction
+from django.db.models import Count, Max, Q
+from django.http import FileResponse, Http404, HttpResponseBadRequest, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.views.decorators.http import require_POST
+
+from rooms.models import Room
+
+from . import game, services
+from .forms import CourseFields, ExamForm, QuestionForm, UploadForm, fingerprint
+from .models import Course, Exam, Material, MaterialFile, MaterialProgress, Question, clean_code
+from .remarks import READER, remark
+
+log = logging.getLogger(__name__)
+
+
+def celebrate(request, events):
+    """Queue pop-ups for the next page that loads."""
+    if events:
+        request.session["events"] = request.session.get("events", []) + events
+
+
+def flash_errors(request, form):
+    for errs in form.errors.values():
+        for e in errs:
+            messages.error(request, e)
+
+
+def int_or(value, default=None):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+@login_required
+def home(request):
+    u = request.user
+    log = services.today_log(u)
+    today = timezone.localdate()
+    exams = list(u.exams.filter(date__gte=today).select_related("course")[:6])
+    for e in exams:
+        e.days = (e.date - today).days
+    nudges = list(u.nudges_in.filter(seen=False).select_related("sender")[:5])
+    u.nudges_in.filter(pk__in=[n.pk for n in nudges]).update(seen=True)
+    visible = Material.objects.visible_to(u)
+    resume = u.reading.filter(done=False, material__in=visible).select_related("material__course").first()
+    if not resume:
+        fresh = visible.filter(course__in=u.courses.all()).exclude(progress__user=u, progress__done=True)
+        nxt = fresh.select_related("course").first()
+        resume = MaterialProgress(user=u, material=nxt) if nxt else None
+    return render(request, "study/home.html", {
+        "log": log, "remark": remark(u, log, exams[0] if exams else None), "resume": resume,
+        "quests": services.quests_for(u, log), "exams": exams, "exam_form": ExamForm(u), "nudges": nudges,
+        "courses": _with_progress(u, u.courses.all()), "rooms": Room.objects.filter(pk__in=u.rooms.all()).annotate(n=Count("members")),
+        "week": services.heatmap(u, 1)[0], "tomorrow_goal": u.goal_minutes if u.goal_minutes != log.goal_minutes else None,
+    })
+
+
+def _with_progress(u, courses):
+    courses = list(courses.annotate(total=Count("materials", filter=Q(materials__hidden=False))))
+    done = dict(u.reading.filter(done=True, material__hidden=False).order_by()
+                .values_list("material__course").annotate(Count("pk")))
+    for c in courses:
+        c.done = done.get(c.pk, 0)
+        c.percent = 100 * c.done // c.total if c.total else 0
+    return courses
+
+
+# ---------- units ----------
+@login_required
+def units(request):
+    u = request.user
+    form = CourseFields(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        c, new = Course.shelf(form.cleaned_data["code"], form.cleaned_data["course_title"], u)
+        u.courses.add(c)
+        messages.success(request, f"{c.code} added. Be the first to post notes." if new else f"{c.code} was already here. You're in it now.")
+        return redirect("unit", c.pk)
+    q = request.GET.get("q", "").strip()
+    others = Course.objects.exclude(students=u).annotate(n=Count("students"))
+    if q:
+        others = others.filter(Q(code__icontains=q) | Q(title__icontains=q))
+    return render(request, "study/units.html", {
+        "mine": _with_progress(u, u.courses.all()), "others": others[:60], "q": q, "form": form})
+
+
+@login_required
+@require_POST
+def enrol(request, pk):
+    c = get_object_or_404(Course, pk=pk)
+    if request.user.courses.filter(pk=pk).exists():
+        request.user.courses.remove(c)
+        messages.success(request, f"Dropped {c.code}. We will not speak of it.")
+        return redirect("units")
+    request.user.courses.add(c)
+    messages.success(request, f"{c.code} is on your list. No pressure. Some pressure.")
+    return redirect("unit", pk)
+
+
+@login_required
+def unit(request, pk):
+    c = get_object_or_404(Course, pk=pk)
+    everything = c.materials.visible_to(request.user)
+    counts = dict(everything.order_by().values_list("kind").annotate(Count("pk")))
+    kinds = [(v, label, counts[v]) for v, label in Material.Kind.choices if v in counts]
+    kind = request.GET.get("kind", "")
+    mats = everything.with_counts()
+    if kind in counts:
+        mats = mats.filter(kind=kind)
+    mats = list(mats)
+    prog = {p.material_id: p for p in request.user.reading.filter(material__course=c)}
+    found_next = False
+    for i, m in enumerate(mats):
+        m.prog = prog.get(m.pk)
+        m.is_next = not found_next and not (m.prog and m.prog.done)
+        found_next = found_next or m.is_next
+        m.shift = [0, 1, 2, 1, 0, -1, -2, -1][i % 8]
+    return render(request, "study/unit.html", {
+        "c": c, "mats": mats, "kinds": kinds, "kind": kind, "total": sum(counts.values()), "enrolled": request.user.courses.filter(pk=pk).exists(),
+        "n_questions": c.questions.count(), "classmates": c.students.count()})
+
+
+# ---------- materials ----------
+@login_required
+def library(request):
+    """No filters: one shelf per course. With a search: a flat list of matches."""
+    u = request.user
+    visible = Material.objects.visible_to(u)
+    q, kind = request.GET.get("q", "").strip(), request.GET.get("kind", "")
+    kind = kind if kind in Material.Kind.values else ""
+    ctx = {"q": q, "kind": kind, "kinds": Material.Kind.choices, "total": visible.count()}
+    if q or kind:
+        mats = visible.with_counts().order_by("-created")
+        if q:
+            mats = mats.filter(Q(title__icontains=q) | Q(course__code__icontains=q) | Q(course__code=clean_code(q))
+                               | Q(course__title__icontains=q))
+        if kind:
+            mats = mats.filter(kind=kind)
+        ctx["page"] = Paginator(mats, 40).get_page(request.GET.get("page"))
+    else:
+        live = Q(materials__hidden=False)
+        ctx["shelves"] = Course.objects.annotate(
+            n=Count("materials", filter=live), papers=Count("materials", filter=live & Q(materials__kind="paper")),
+            latest=Max("materials__created", filter=live)).order_by("code")
+        ctx["fresh"] = visible.with_counts().order_by("-created")[:8]
+    return render(request, "study/library.html", ctx)
+
+
+def _file_away(user, course, d, titles, kinds, join):
+    """Turn uploaded files into materials. Returns (added titles, titles already on the shelf)."""
+    groups, photos = [], None
+    for i, f in enumerate(d["files"]):
+        title = " ".join((titles[i] if i < len(titles) else "").split()) or Path(f.name).stem.replace("_", " ")
+        kind = kinds[i] if i < len(kinds) and kinds[i] in Material.Kind.values else Material.Kind.NOTES
+        if join and f.sniffed.startswith("image/"):
+            if photos:
+                photos["files"].append(f)
+                continue
+            photos = {"title": title, "kind": kind, "files": [f]}
+            groups.append(photos)
+        else:
+            groups.append({"title": title, "kind": kind, "files": [f]})
+    added, skipped = [], []
+    for g in groups:
+        for f in g["files"]:
+            f.sha = fingerprint(f)
+        known = MaterialFile.objects.filter(material__course=course, sha__in=[f.sha for f in g["files"]])
+        if known.values("sha").distinct().count() == len({f.sha for f in g["files"]}):
+            skipped.append(g["title"])
+            continue
+        with transaction.atomic():
+            m = Material.objects.create(course=course, title=g["title"][:140], kind=g["kind"], uploader=user)
+            for i, f in enumerate(g["files"]):
+                MaterialFile.objects.create(material=m, file=f, mime=f.sniffed, sha=f.sha, order=i)
+        added.append(m.title)
+    return added, skipped
+
+
+@login_required
+def upload(request):
+    u = request.user
+    wants_json = request.headers.get("Accept") == "application/json"
+    here = Course.objects.filter(pk=int_or(request.GET.get("unit"), 0)).first()
+    form = UploadForm(request.POST or None, request.FILES or None,
+                      initial={"code": here.code, "course_title": here.title} if here else None)
+    if request.method == "POST" and form.is_valid():
+        d = form.cleaned_data
+        course, _ = Course.shelf(d["code"], d["course_title"], u)
+        try:
+            added, skipped = _file_away(u, course, d, request.POST.getlist("titles"), request.POST.getlist("kinds"),
+                                        request.POST.get("join") == "1")
+        except Exception:
+            log.exception("Upload could not be stored")
+            if wants_json:
+                return JsonResponse({"error": "The file store didn't answer. Try again."}, status=502)
+            messages.error(request, "The file store didn't answer. Try again in a minute.")
+            return redirect("upload")
+        u.courses.add(course)
+        for _ in added:
+            earns = services.today_log(u).uploads < game.UPLOAD_DAILY_XP_CAP
+            celebrate(request, services.record(u, "uploads", game.XP_UPLOAD if earns else 0))
+        url = reverse("unit", args=[course.pk])
+        if wants_json:
+            return JsonResponse({"added": added, "skipped": skipped, "url": url, "shelf": str(course)})
+        if added:
+            messages.success(request, f"{len(added)} posted to {course.code}. The whole class owes you lunch.")
+        if skipped:
+            messages.error(request, f"Already on the shelf: {', '.join(skipped)}")
+        return redirect(url)
+    if request.method == "POST" and wants_json:
+        return JsonResponse({"error": " ".join(e for errs in form.errors.values() for e in errs)}, status=400)
+    return render(request, "study/upload.html", {
+        "form": form, "max_mb": settings.MAX_UPLOAD_MB, "max_files": settings.MAX_FILES_PER_MATERIAL,
+        "kinds": Material.Kind.choices, "codes": list(Course.objects.values("code", "title"))})
+
+
+@login_required
+def read(request, pk):
+    m = get_object_or_404(Material.objects.visible_to(request.user).with_counts(), pk=pk)
+    p, _ = MaterialProgress.objects.get_or_create(user=request.user, material=m)
+    celebrate(request, services.record(request.user, "opened", item=m.pk))
+    return render(request, "study/read.html", {
+        "m": m, "p": p, "files": m.files.all(), "lines": READER,
+        "thanked": m.thanks.filter(pk=request.user.pk).exists(),
+        "beat": settings.BEAT_SECONDS, "idle": settings.IDLE_SECONDS})
+
+
+@login_required
+def material_file(request, pk):
+    f = get_object_or_404(MaterialFile, pk=pk, material__in=Material.objects.visible_to(request.user))
+    try:
+        r = FileResponse(f.file.open("rb"), content_type=f.mime)
+    except FileNotFoundError:
+        raise Http404
+    r["Cache-Control"] = "private, max-age=2592000, immutable"  # files never change, so save data and egress
+    return r
+
+
+@login_required
+@require_POST
+def material_action(request, pk, action):
+    u = request.user
+    m = get_object_or_404(Material.objects.visible_to(u), pk=pk)
+    if action == "thanks":
+        if m.uploader_id == u.pk:
+            messages.error(request, "Thanking yourself? Bold.")
+        elif m.thanks.filter(pk=u.pk).exists():
+            m.thanks.remove(u)
+        else:
+            m.thanks.add(u)
+    elif action == "report":
+        m.reports.add(u)
+        if m.reports.count() >= settings.REPORTS_TO_HIDE:
+            Material.objects.filter(pk=pk).update(hidden=True)
+        messages.success(request, "Reported. An admin will look at it.")
+        return redirect("unit", m.course_id)
+    elif action == "done":
+        p, _ = MaterialProgress.objects.get_or_create(user=u, material=m)
+        p.done = not p.done
+        first = p.done and not p.rewarded and p.seconds >= 120
+        p.rewarded = p.rewarded or first
+        p.save()
+        if first:
+            celebrate(request, services.record(u, None, game.XP_FINISH_MATERIAL))
+        if p.done:
+            messages.success(request, f"One down. {m.title} is history.")
+            return redirect("unit", m.course_id)
+    elif action == "delete" and (m.uploader_id == u.pk or u.is_staff):
+        course = m.course_id
+        for f in m.files.all():
+            f.file.delete(save=False)
+        m.delete()
+        messages.success(request, "Deleted.")
+        return redirect("unit", course)
+    return redirect("read", pk)
+
+
+@login_required
+@require_POST
+def beat(request):
+    mid = int_or(request.POST.get("material"))
+    page, pages = int_or(request.POST.get("page")), int_or(request.POST.get("pages"))
+    if mid and page and pages and 1 <= page <= pages <= 5000:
+        MaterialProgress.objects.filter(user=request.user, material=mid).update(page=page, pages=pages)
+    return JsonResponse(services.beat(
+        request.user, material=mid, start=request.POST.get("start") == "1", stop=request.POST.get("stop") == "1"))
+
+
+# ---------- quiz ----------
+@login_required
+def quiz(request, pk):
+    c = get_object_or_404(Course, pk=pk)
+    ids = list(c.questions.values_list("pk", flat=True))
+    qs = list(Question.objects.filter(pk__in=random.sample(ids, min(5, len(ids)))))
+    random.shuffle(qs)
+    for q in qs:
+        q.shuffled = random.sample(q.options, len(q.options))
+    return render(request, "study/quiz.html", {"c": c, "qs": qs, "beat": settings.BEAT_SECONDS,
+                                               "idle": settings.IDLE_SECONDS, "lines": READER})
+
+
+@login_required
+@require_POST
+def answer(request, pk):
+    q = get_object_or_404(Question, pk=pk)
+    pick = request.POST.get("pick")
+    if pick not in dict(q.options):
+        return HttpResponseBadRequest()
+    ok, ev = pick == q.correct, []
+    if ok:
+        earns = services.today_log(request.user).quiz_correct < game.QUIZ_DAILY_XP_CAP
+        ev = services.record(request.user, "quiz_correct", game.XP_QUIZ if earns else 0)
+    return JsonResponse({"ok": ok, "correct": q.correct, "why": q.why, "events": ev})
+
+
+@login_required
+def add_question(request, pk):
+    c = get_object_or_404(Course, pk=pk)
+    form = QuestionForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        q = form.save(commit=False)
+        q.course, q.author = c, request.user
+        q.save()
+        messages.success(request, "Question added. Somebody is going to get that wrong because of you.")
+        return redirect("unit", pk)
+    return render(request, "study/add_question.html", {"c": c, "form": form})
+
+
+# ---------- exams ----------
+@login_required
+@require_POST
+def add_exam(request):
+    form = ExamForm(request.user, request.POST)
+    if form.is_valid():
+        e = form.save(commit=False)
+        e.user = request.user
+        e.save()
+        messages.success(request, "On the calendar. The countdown has begun.")
+    else:
+        flash_errors(request, form)
+    return redirect("home")
+
+
+@login_required
+@require_POST
+def delete_exam(request, pk):
+    get_object_or_404(Exam, pk=pk, user=request.user).delete()
+    return redirect("home")

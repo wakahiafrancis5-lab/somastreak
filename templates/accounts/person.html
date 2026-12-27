@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% load soma %}{% block title %}{{ p.name }} · {{ APP_NAME }}{% endblock %}
+{% block content %}<div class="stack">
+<section class="card row wrap">{% avatar p 96 %}<div class="grow"><h1>{{ p.name }}</h1><p class="mute">Level {{ p.level }} {{ p.level_title }}.</p>{% if p.studying_now %}<span class="pill live">studying now</span>{% endif %}</div>
+{% if can_nudge %}<form method="post" action="{% url 'nudge' p.pk %}">{% csrf_token %}<button class="btn">📣 Nudge</button></form>{% endif %}</section>
+<section class="card stack tight"><h2>Today</h2><p class="num">{{ row.log.minutes|hm }} of {{ row.log.goal_minutes|hm }}</p><div class="bar big y"><i style="width:{{ row.log.percent }}%"></i></div></section>
+{% include "accounts/numbers.html" with u=p %}
+<section class="card stack tight"><h2>Study days</h2>{% include "partials/heat.html" %}</section>
+{% if badges %}<section class="stack tight"><h2>Badges</h2><div class="badges">{% for b in badges %}<div class="badge"><span>{{ b.icon }}</span><b>{{ b.name }}</b>{{ b.how }}</div>{% endfor %}</div></section>{% endif %}
+</div>{% endblock %}

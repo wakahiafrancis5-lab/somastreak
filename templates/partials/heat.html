@@ -1,0 +1,2 @@
+<div class="scroll" data-end><div class="heat" role="img" aria-label="Study days over the last four months">{% for w in heat %}{% for d in w %}<i class="l{{ d.level }}{% if d.excused %} ex{% endif %}"{% if d.level >= 0 %} title="{{ d.date|date:'j M' }}: {{ d.minutes }} min"{% endif %}></i>{% endfor %}{% endfor %}</div></div>
+<p class="small mute">Yellow: goal hit. Green: way past it. Pale: tried. Red outline: sick note.</p>

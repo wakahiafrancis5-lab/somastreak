@@ -1,0 +1,22 @@
+{% extends "base.html" %}{% load soma %}{% block title %}Set up · {{ APP_NAME }}{% endblock %}
+{% block body %}
+<main style="max-width:680px"><form method="post" class="stack">{% csrf_token %}
+  <div class="row">{% korongo "happy" request.user.hat request.user.color "mini" %}<div class="grow"><h1>Karibu, {{ request.user.first }}.</h1><p class="mute">Two quick things, then we read.</p></div></div>
+  {% for e in form.non_field_errors %}<p class="err">{{ e }}</p>{% endfor %}
+  <section class="card stack tight"><h2>1. How much will you study every day?</h2>
+    <p class="mute small">Miss it and the streak dies. Pick what you'll do on your worst day, not your best.</p>
+    <div class="tabs">
+      <button type="button" class="btn ghost sm" data-goal="0,30">30 min</button><button type="button" class="btn ghost sm" data-goal="1,0">1 hour</button><button type="button" class="btn ghost sm" data-goal="2,0">2 hours</button><button type="button" class="btn ghost sm" data-goal="4,0">4 hours</button></div>
+    <div class="duo"><div><label for="h">Hours</label><input id="h" name="hours" type="number" min="0" max="16" value="{{ form.hours.value|default_if_none:1 }}" required></div>
+    <div><label for="m">Minutes</label><input id="m" name="minutes" type="number" min="0" max="59" value="{{ form.minutes.value|default_if_none:0 }}" required></div></div>
+  </section>
+  <section class="card stack tight"><h2>2. Which courses are you doing this semester?</h2>
+    <p class="mute small">{% if courses %}Tap all of yours. Missing one? You can add it inside.{% else %}No courses yet. Carry on, you can add yours inside.{% endif %}</p>
+    <div class="grid">{% for c in courses %}<label class="opt"><input type="checkbox" name="courses" value="{{ c.pk }}"><span style="font-size:1.5rem">{{ c.emoji }}</span><span class="grow">{{ c.code }}<br><span class="small mute">{{ c.title }}</span></span></label>{% endfor %}</div>
+  </section>
+  <button class="btn wide">Start my semester</button>
+</form></main>
+{% endblock %}
+{% block scripts %}<script>
+document.querySelectorAll("[data-goal]").forEach(b=>b.onclick=()=>{[document.getElementById("h").value,document.getElementById("m").value]=b.dataset.goal.split(",")});
+</script>{% endblock %}

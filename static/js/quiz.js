@@ -1,0 +1,50 @@
+(() => {
+  const qs = [...document.querySelectorAll("[data-q]")];
+  const bar = document.getElementById("qbar");
+  const end = document.getElementById("end");
+  const any = (a) => a[Math.floor(Math.random() * a.length)];
+  const YES = ["Correct. Who are you?", "Yes! Frame that one.", "Right. Even I didn't know that.", "Clean."];
+  const NO = ["No. But said with confidence.", "Wrong. Better here than in the exam.", "Close. Not really, but close."];
+  let i = 0, score = 0;
+
+  function show() {
+    qs.forEach((q, n) => (q.hidden = n !== i));
+    if (i < qs.length) return;
+    end.hidden = false;
+    end.querySelector("h1").textContent = `${score} out of ${qs.length}`;
+    end.querySelector("p").textContent = score === qs.length ? "Perfect. I have nothing to say and I hate it."
+      : score >= qs.length / 2 ? "Decent. The notes would like a word about the rest." : "We're going to pretend this didn't happen. Again.";
+    if (score === qs.length) window.celebrate([{ type: "goal", title: "Perfect round!", text: "The lecturer is nervous." }]);
+  }
+  qs.forEach((q) => {
+    const fb = q.querySelector(".fb");
+    const choices = [...q.querySelectorAll(".choice")];
+    choices.forEach((b) => (b.onclick = async () => {
+      choices.forEach((c) => (c.disabled = true));
+      const f = new FormData();
+      f.set("pick", b.dataset.k);
+      f.set("csrfmiddlewaretoken", window.csrf);
+      let d;
+      try {
+        const r = await fetch(q.dataset.q, { method: "POST", body: f });
+        if (!r.ok) throw 0;
+        d = await r.json();
+      } catch {
+        window.toast("Couldn't check that. Try again.", "error");
+        choices.forEach((c) => (c.disabled = false));
+        return;
+      }
+      score += d.ok;
+      if (!d.ok) b.classList.add("wrong");
+      choices.find((c) => c.dataset.k === d.correct).classList.add("right");
+      fb.querySelector("h2").textContent = any(d.ok ? YES : NO);
+      fb.querySelector("p").textContent = d.why;
+      fb.hidden = false;
+      bar.style.width = (100 * (i + 1)) / qs.length + "%";
+      fb.querySelector("button").focus();
+      window.celebrate(d.events);
+    }));
+    fb.querySelector("button").onclick = () => { i++; show(); };
+  });
+  if (qs.length) show();
+})();

@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% block title %}Courses · {{ APP_NAME }}{% endblock %}
+{% block content %}<div class="stack">
+<div class="head"><h1>Courses</h1><a class="btn ghost sm" href="{% url 'library' %}">Browse all materials</a></div>
+<section class="stack tight"><h2>Mine this semester</h2>
+{% if mine %}<div class="grid">{% for c in mine %}<a class="card" href="{% url 'unit' c.pk %}"><div class="row"><span style="font-size:1.8rem">{{ c.emoji }}</span><div class="grow"><h3>{{ c.code }}</h3><p class="small mute">{{ c.title }}</p></div></div><div class="row" style="margin-top:12px"><div class="bar"><i style="width:{{ c.percent }}%"></i></div><span class="small mute num">{{ c.done }}/{{ c.total }}</span></div></a>{% endfor %}</div>
+{% else %}<div class="empty"><p>Nothing yet. Pick from the list below.</p></div>{% endif %}</section>
+<section class="stack tight"><h2>{% if q %}Results for "{{ q }}"{% else %}Other courses{% endif %}</h2>
+<form class="row" role="search"><input name="q" value="{{ q }}" placeholder="Search every course by code or name" aria-label="Search courses"><button class="btn sm">Search</button></form>
+<div class="card list">{% for c in others %}<div><span style="font-size:1.5rem">{{ c.emoji }}</span><div class="grow"><b>{{ c.code }}</b> {{ c.title }}<br><span class="small mute">{{ c.n }} student{{ c.n|pluralize }}</span></div><form method="post" action="{% url 'enrol' c.pk %}">{% csrf_token %}<button class="btn sm">Add</button></form></div>
+{% empty %}<p class="mute">No other courses here. Search, or add yours below.</p>{% endfor %}</div></section>
+<details class="card" {% if form.errors %}open{% endif %}><summary><h2>Can't find your course? Add it</h2></summary><form method="post" class="stack tight" style="margin-top:14px">{% csrf_token %}<div class="duo">{% include "partials/field.html" with field=form.code %}{% include "partials/field.html" with field=form.course_title %}</div><button class="btn">Add course</button></form></details>
+</div>{% endblock %}

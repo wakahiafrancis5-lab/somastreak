@@ -1,0 +1,15 @@
+{% extends "base.html" %}{% load humanize %}{% block title %}Library · {{ APP_NAME }}{% endblock %}
+{% block content %}<div class="stack">
+<div class="head"><div><h1>Library</h1><p class="mute">{{ total }} thing{{ total|pluralize }} to read. No excuses left.</p></div><a class="btn" href="{% url 'upload' %}">📤 Post notes</a></div>
+<form class="row wrap" role="search"><div class="grow" style="min-width:200px"><input name="q" value="{{ q }}" placeholder="Course code, course title or topic" aria-label="Search the library"></div>
+<select name="kind" aria-label="Type" style="width:auto"><option value="">All types</option>{% for v,l in kinds %}<option value="{{ v }}" {% if v == kind %}selected{% endif %}>{{ l }}</option>{% endfor %}</select><button class="btn sm">Search</button></form>
+{% if page %}
+<div class="head"><p class="mute">{{ page.paginator.count }} found</p><a href="{% url 'library' %}">Back to the shelves</a></div>
+{% if page.object_list %}{% include "study/material_list.html" with mats=page %}
+{% if page.has_other_pages %}<div class="row between">{% if page.has_previous %}<a class="btn ghost sm" href="?q={{ q|urlencode }}&kind={{ kind }}&page={{ page.previous_page_number }}">← Newer</a>{% else %}<span></span>{% endif %}<span class="mute small">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>{% if page.has_next %}<a class="btn ghost sm" href="?q={{ q|urlencode }}&kind={{ kind }}&page={{ page.next_page_number }}">Older →</a>{% else %}<span></span>{% endif %}</div>{% endif %}
+{% else %}<div class="empty"><p>Nothing matches. If you have it, you know what to do.</p><a class="btn" href="{% url 'upload' %}">Post it</a></div>{% endif %}
+{% else %}
+<section class="stack tight"><h2>Shelves</h2><div class="grid">{% for c in shelves %}<a class="card" href="{% url 'unit' c.pk %}"><div class="row"><span style="font-size:1.8rem">{{ c.emoji }}</span><div class="grow"><h3>{{ c.code }}</h3><p class="small mute">{{ c.title }}</p></div></div><p class="small" style="margin-top:10px">{% if c.n %}<b>{{ c.n }}</b> item{{ c.n|pluralize }}{% if c.papers %}, {{ c.papers }} past paper{{ c.papers|pluralize }}{% endif %}<br><span class="mute">last one {{ c.latest|naturaltime }}</span>{% else %}<span class="mute">Empty shelf. Embarrassing.</span>{% endif %}</p></a>{% endfor %}</div></section>
+{% if fresh %}<section class="stack tight"><h2>Just posted</h2>{% include "study/material_list.html" with mats=fresh %}</section>{% endif %}
+{% endif %}
+</div>{% endblock %}

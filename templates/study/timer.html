@@ -1,0 +1,3 @@
+{% load soma %}<div class="say" id="say" role="status">{% korongo "judge" request.user.hat request.user.color %}<p></p></div>
+<div id="study" hidden data-url="{% url 'beat' %}" data-material="{{ material|default:'' }}" data-seconds="{{ today.seconds }}" data-goal="{{ today.goal_seconds }}" data-beat="{{ beat }}" data-idle="{{ idle }}"></div>
+{{ lines|json_script:"lines" }}

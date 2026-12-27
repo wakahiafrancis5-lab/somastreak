@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% load soma %}{% block title %}Everyone · {{ APP_NAME }}{% endblock %}
+{% block content %}<div class="stack">
+<div class="head"><div><h1>Everyone's progress</h1><p class="mute">{{ total }} student{{ total|pluralize }}. Weekly XP resets on Monday.</p></div></div>
+<div class="row wrap between"><div class="tabs"><a href="?sort=week" {% if sort == "week" %}aria-current="true"{% endif %}>This week</a><a href="?sort=streak" {% if sort == "streak" %}aria-current="true"{% endif %}>Streak</a><a href="?sort=today" {% if sort == "today" %}aria-current="true"{% endif %}>Today</a></div>
+<form class="row"><input type="hidden" name="sort" value="{{ sort }}"><input name="q" value="{{ q }}" placeholder="Find a classmate" aria-label="Find a classmate"><button class="btn sm">Find</button></form></div>
+<div id="people" data-refresh="30">{% if live %}<p class="pill live" style="margin-bottom:10px">{{ live }} studying right now</p>{% endif %}
+<div class="card list">{% for r in rows %}<a class="person" href="{% url 'person' r.u.pk %}"><span class="rank num">{% if r.rank == 1 %}🥇{% elif r.rank == 2 %}🥈{% elif r.rank == 3 %}🥉{% else %}{{ r.rank }}{% endif %}</span>{% avatar r.u 48 %}
+<span class="grow"><b>{{ r.u.name }}</b>{% if r.u == request.user %} <span class="pill y">you</span>{% endif %}{% if r.u.studying_now %} <span class="pill live">studying</span>{% endif %}
+<span class="meta num"><span>🔥 {{ r.u.live_streak }}</span><span>⚡ {{ r.week_xp }} this week</span><span>{{ r.log.minutes|hm }} of {{ r.log.goal_minutes|hm }} today</span></span>
+<span class="bar y" style="display:block;margin-top:6px;height:10px"><i style="width:{{ r.log.percent }}%"></i></span></span></a>{% empty %}<p class="mute">Nobody by that name. Yet.</p>{% endfor %}</div></div>
+</div>{% endblock %}

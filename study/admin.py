@@ -1,0 +1,79 @@
+from django import forms
+from django.contrib import admin
+from django.db.models import Count
+
+from .forms import fingerprint, sniff
+from .models import Course, DayLog, Material, MaterialFile, Question
+
+
+class FileForm(forms.ModelForm):
+    class Meta:
+        model = MaterialFile
+        fields = ["file", "order"]
+
+    def clean_file(self):
+        f = self.cleaned_data["file"]
+        if "file" in self.changed_data:
+            self.instance.mime = sniff(f) or ""
+            if not self.instance.mime:
+                raise forms.ValidationError("PDF, JPG, PNG or WebP only.")
+            self.instance.sha = fingerprint(f)
+        return f
+
+
+class FileInline(admin.TabularInline):
+    model = MaterialFile
+    form = FileForm
+    extra = 1
+
+
+@admin.register(Course)
+class CourseAdmin(admin.ModelAdmin):
+    list_display = ("code", "title", "emoji", "added_by")
+    list_editable = ("emoji",)
+    search_fields = ("code", "title")
+
+
+@admin.action(description="Clear reports and show again")
+def approve(modeladmin, request, queryset):
+    for m in queryset:
+        m.reports.clear()
+    queryset.update(hidden=False)
+
+
+@admin.register(Material)
+class MaterialAdmin(admin.ModelAdmin):
+    list_display = ("title", "course", "kind", "uploader", "order", "hidden", "n_reports", "created")
+    list_editable = ("order", "hidden")
+    list_filter = ("hidden", "kind", "course")
+    search_fields = ("title", "course__code")
+    autocomplete_fields = ("course",)
+    exclude = ("thanks", "reports", "uploader")
+    inlines = [FileInline]
+    actions = [approve]
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).annotate(nr=Count("reports")).order_by("-nr", "-created")
+
+    @admin.display(description="reports", ordering="nr")
+    def n_reports(self, obj):
+        return obj.nr
+
+    def save_model(self, request, obj, form, change):
+        if not change:
+            obj.uploader = request.user
+        super().save_model(request, obj, form, change)
+
+
+@admin.register(Question)
+class QuestionAdmin(admin.ModelAdmin):
+    list_display = ("text", "course", "correct", "author")
+    list_filter = ("course",)
+    search_fields = ("text",)
+
+
+@admin.register(DayLog)
+class DayLogAdmin(admin.ModelAdmin):
+    list_display = ("date", "user", "minutes", "goal_minutes", "completed_at", "excused")
+    list_filter = ("date",)
+    search_fields = ("user__username", "user__display_name")

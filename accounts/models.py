@@ -1,0 +1,110 @@
+import re
+from datetime import timedelta
+
+from django.contrib.auth.hashers import check_password, make_password
+from django.contrib.auth.models import AbstractUser
+from django.core.validators import MaxValueValidator, MinValueValidator
+from django.db import models
+from django.utils import timezone
+
+LEVELS = [
+    "Fresher", "Back-bencher", "Note Borrower", "Library Regular", "Group Work Carrier",
+    "CAT Slayer", "Past Paper Prophet", "Lecturer's Favourite", "Dean's List Material",
+    "First Class Threat", "Graduand",
+]
+COLORS = ["#ffc21a", "#ff6b5e", "#2fb573", "#3d8bff", "#ff8fc7", "#8a6cff"]
+
+
+def clean_reg(value):
+    """'cpe/01/2024 ' and 'CPE/01/2024' are the same student."""
+    return re.sub(r"\s+", "", value or "").upper()
+
+
+def xp_for_level(n):
+    """Total XP needed to reach level n (level 1 needs 0)."""
+    return 60 * n * (n - 1)
+
+
+class User(AbstractUser):
+    """username holds the registration number. It is private: never show it to other students."""
+
+    display_name = models.CharField("name", max_length=60, blank=True)
+    pin = models.CharField(max_length=128, blank=True, editable=False)
+    pin_fails = models.PositiveSmallIntegerField(default=0, editable=False)
+    pin_locked_until = models.DateTimeField(null=True, blank=True)
+
+    goal_minutes = models.PositiveSmallIntegerField(
+        default=60, validators=[MinValueValidator(10), MaxValueValidator(960)]
+    )
+    onboarded = models.BooleanField(default=False)
+    courses = models.ManyToManyField("study.Course", blank=True, related_name="students")
+
+    xp = models.PositiveIntegerField(default=0)
+    coins = models.PositiveIntegerField(default=30)
+    sick_notes = models.PositiveSmallIntegerField(default=1)
+    streak = models.PositiveIntegerField(default=0)
+    streak_date = models.DateField(null=True, blank=True)
+    best_streak = models.PositiveIntegerField(default=0)
+    last_beat_at = models.DateTimeField(null=True, blank=True)
+
+    color = models.CharField(max_length=7, default=COLORS[0])
+    hat = models.CharField(max_length=20, default="cap", blank=True)
+    owned = models.JSONField(default=list, blank=True)
+
+    def __str__(self):
+        return f"{self.name} ({self.username})"
+
+    @property
+    def name(self):
+        return self.display_name or self.username
+
+    @property
+    def first(self):
+        return self.name.split()[0] if self.name.split() else self.name
+
+    @property
+    def live_streak(self):
+        """The streak as of now, even if the student has not opened the app for days."""
+        if not self.streak_date:
+            return 0
+        missed = (timezone.localdate() - self.streak_date).days - 1
+        return self.streak if missed <= self.sick_notes else 0
+
+    @property
+    def studying_now(self):
+        return bool(self.last_beat_at and timezone.now() - self.last_beat_at < timedelta(seconds=60))
+
+    @property
+    def level(self):
+        n = 1
+        while self.xp >= xp_for_level(n + 1):
+            n += 1
+        return n
+
+    @property
+    def level_title(self):
+        return LEVELS[min(self.level, len(LEVELS)) - 1]
+
+    @property
+    def level_percent(self):
+        lo, hi = xp_for_level(self.level), xp_for_level(self.level + 1)
+        return int(100 * (self.xp - lo) / (hi - lo))
+
+    @property
+    def xp_to_next(self):
+        return xp_for_level(self.level + 1) - self.xp
+
+    def set_pin(self, raw):
+        self.pin = make_password(raw) if raw else ""
+
+    def check_pin(self, raw):
+        return check_password(raw, self.pin)
+
+
+class Badge(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="badges")
+    key = models.CharField(max_length=30)
+    earned = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user", "key"], name="one_badge_each")]

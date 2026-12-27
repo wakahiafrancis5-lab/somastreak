@@ -1,0 +1,348 @@
+import shutil
+import tempfile
+from datetime import timedelta
+from unittest.mock import patch
+
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import call_command
+from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
+from django.test import TestCase, TransactionTestCase, override_settings
+from django.urls import reverse
+from django.utils import timezone
+
+from accounts.models import User
+from rooms.models import Pact, PactMember, Room
+from rooms.services import month_report, scoreboard
+from study import services
+from study.models import Course, DayLog, Material, MaterialFile, Question, clean_code, clean_title
+
+MEDIA = tempfile.mkdtemp()
+NOW = timezone.now
+
+
+def student(reg="A1/1", name="Test Student", goal=10, **k):
+    u = User(username=reg, display_name=name, goal_minutes=goal, onboarded=True, sick_notes=0, **k)
+    u.set_unusable_password()
+    u.save()
+    return u
+
+
+def hit(u, days_ago, minutes=60, done=True):
+    d = timezone.localdate() - timedelta(days=days_ago)
+    return DayLog.objects.create(user=u, date=d, goal_minutes=u.goal_minutes, seconds=minutes * 60,
+                                 completed_at=NOW() if done else None)
+
+
+class TimerTests(TestCase):
+    def setUp(self):
+        self.u = student()
+        self.t = NOW()
+
+    def at(self, s, **k):
+        return services.beat(self.u, now=self.t + timedelta(seconds=s), **k)
+
+    def test_counts_real_time_only(self):
+        self.at(0, start=True)
+        self.assertEqual(self.at(15)["seconds"], 15)
+        self.assertEqual(self.at(15)["seconds"], 15)      # double ping
+        self.assertEqual(self.at(22, stop=True)["seconds"], 22)
+        self.assertEqual(self.at(40)["seconds"], 22)      # after stop, nothing
+        self.assertEqual(self.at(400)["seconds"], 22)     # long silence earns nothing
+
+    def test_many_tabs_do_not_multiply(self):
+        self.at(0, start=True)
+        self.at(0.5, start=True)
+        for s in range(1, 61):
+            r = self.at(s)
+            r = self.at(s + 0.4)
+        self.assertLessEqual(r["seconds"], 61)
+
+    def test_goal_gives_streak_once(self):
+        hit(self.u, 1)
+        User.objects.update(streak=1, streak_date=timezone.localdate() - timedelta(days=1))
+        services.today_log(self.u)
+        DayLog.objects.filter(date=timezone.localdate()).update(seconds=590)
+        self.at(0, start=True)
+        r = self.at(15)
+        self.assertTrue(r["done"])
+        self.assertEqual(r["streak"], 2)
+        self.assertIn("goal", [e["type"] for e in r["events"]])
+        r = self.at(30)
+        self.assertEqual(r["streak"], 2)
+        self.assertNotIn("goal", [e["type"] for e in r["events"]])
+
+    def test_goal_change_waits_until_tomorrow(self):
+        services.today_log(self.u)
+        services.change_goal(self.u, 300)
+        self.u.save()
+        self.assertEqual(services.today_log(self.u).goal_minutes, 10)
+
+
+class StreakTests(TestCase):
+    def test_missed_day_kills_streak(self):
+        u = student(streak=5, streak_date=timezone.localdate() - timedelta(days=2))
+        self.assertEqual(u.live_streak, 0)
+        services.today_log(u)
+        u.refresh_from_db()
+        self.assertEqual(u.streak, 0)
+
+    def test_sick_note_saves_it(self):
+        u = student(streak=5, streak_date=timezone.localdate() - timedelta(days=2))
+        User.objects.update(sick_notes=1)
+        u.refresh_from_db()
+        self.assertEqual(u.live_streak, 5)
+        services.today_log(u)
+        u.refresh_from_db()
+        self.assertEqual((u.streak, u.sick_notes), (5, 0))
+        self.assertTrue(DayLog.objects.get(user=u, date=timezone.localdate() - timedelta(days=1)).excused)
+
+
+class BetTests(TestCase):
+    def setUp(self):
+        self.a, self.b, self.c = student("A", "Ann"), student("B", "Ben"), student("C", "Cat")
+        self.room = Room.objects.create(name="R", owner=self.a)
+        self.room.members.set([self.a, self.b, self.c])
+        t = timezone.localdate()
+        self.p = Pact.objects.create(room=self.room, stake=300, min_minutes=30, start=t - timedelta(days=3), end=t + timedelta(days=5))
+        for u in (self.a, self.b, self.c):
+            PactMember.objects.create(pact=self.p, user=u)
+        for d in (3, 2, 1):
+            hit(self.a, d)
+            hit(self.c, d)
+        hit(self.b, 3)
+        hit(self.b, 2, minutes=12)  # hit a tiny goal, but under the bet's minimum
+        hit(self.b, 1)
+
+    def test_who_pays(self):
+        s = scoreboard(self.p)
+        self.assertEqual([x.user for x in s["out"]], [self.b])
+        self.assertEqual(s["out"][0].broke_on, timezone.localdate() - timedelta(days=2))
+        self.assertEqual((s["pot"], s["share"]), (300, 150))
+
+    def test_today_is_never_judged(self):
+        self.assertIsNone(PactMember.objects.get(user=self.a).broke_on)
+        scoreboard(self.p)
+        self.assertIsNone(PactMember.objects.get(user=self.a).broke_on)
+
+    def test_debtor_cannot_clear_own_fine(self):
+        scoreboard(self.p)
+        e = PactMember.objects.get(user=self.b)
+        for u, ok in ((self.b, False), (self.a, True)):
+            self.client.force_login(u)
+            self.client.post(reverse("pact_action", args=[self.p.pk, "settle"]), {"player": e.pk})
+            e.refresh_from_db()
+            self.assertEqual(e.settled, ok)
+
+    def test_cannot_leave_or_join_late(self):
+        self.client.force_login(self.a)
+        self.client.post(reverse("leave_room", args=[self.room.pk]))
+        self.assertTrue(self.room.members.filter(pk=self.a.pk).exists())
+        late = student("D", "Dan")
+        late.set_pin("1234")
+        late.save()
+        self.room.members.add(late)
+        self.client.force_login(late)
+        self.client.post(reverse("pact_action", args=[self.p.pk, "join"]))
+        self.assertFalse(self.p.players.filter(user=late).exists())
+
+    def test_bet_needs_pin(self):
+        self.client.force_login(self.a)
+        data = {"stake": 100, "min_minutes": 30, "days": 5, "start": timezone.localdate() + timedelta(days=1)}
+        self.client.post(reverse("new_pact", args=[self.room.pk]), data)
+        self.assertEqual(self.room.pacts.count(), 1)
+        self.a.set_pin("1234")
+        self.a.save()
+        self.client.post(reverse("new_pact", args=[self.room.pk]), data)
+        self.assertEqual(self.room.pacts.count(), 2)
+
+    def test_report(self):
+        t = timezone.localdate()
+        r = month_report(self.room, t.year, t.month)
+        self.assertEqual(len(r["rows"]), 3)
+
+
+class LoginTests(TestCase):
+    def go(self, **k):
+        self.client.logout()
+        return self.client.post("/", {"name": "Test Student", "reg": "cpe/1/2024", **k})
+
+    def test_join_then_return(self):
+        self.assertRedirects(self.go(), "/home/", fetch_redirect_response=False)
+        self.assertRedirects(self.client.get("/home/"), "/welcome/")
+        self.client.post("/welcome/", {"hours": 1, "minutes": 30})
+        self.assertEqual(self.client.get("/home/").status_code, 200)
+        self.assertEqual(User.objects.get().goal_minutes, 90)
+        self.go(name="test  student", reg=" CPE/1/2024 ")
+        self.assertEqual(User.objects.count(), 1)
+        self.assertContains(self.go(name="Imposter"), "different name")
+
+    def test_pin_and_lockout(self):
+        self.go()
+        u = User.objects.get()
+        u.set_pin("4321")
+        u.save()
+        self.assertContains(self.go(), "has a PIN")
+        self.assertEqual(self.go(pin="4321").status_code, 302)
+        for _ in range(6):
+            self.go(pin="0000")
+        self.assertContains(self.go(pin="4321"), "Too many wrong tries")
+
+    def test_admin_cannot_use_quick_login(self):
+        User.objects.create_superuser("ADMIN", password="x-long-pass-1", display_name="Test Student")
+        self.assertContains(self.go(reg="admin"), "/admin/")
+
+    def test_invite_link_survives_signup(self):
+        r = Room.objects.create(name="R")
+        url = reverse("join_room", args=[r.code])
+        self.assertRedirects(self.go(next=url), url, fetch_redirect_response=False)
+        self.client.get(url)
+        self.assertRedirects(self.client.post("/welcome/", {"hours": 1, "minutes": 0}), url)
+        self.assertEqual(self.go(next="https://evil.example/").url, "/home/")
+
+
+@override_settings(MEDIA_ROOT=MEDIA)
+class SiteTests(TestCase):
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        shutil.rmtree(MEDIA, ignore_errors=True)
+
+    def setUp(self):
+        self.u, self.friend = student("REAL/9", "Test Student"), student("SECRET/1", "Friend One")
+        self.stranger = student("SECRET/2", "Stranger Two")
+        self.c = Course.objects.get(code="CPE 324")
+        self.u.courses.set(Course.objects.all())
+        self.room = Room.objects.create(name="R", owner=self.friend)
+        self.room.members.set([self.u, self.friend])
+        self.m = Material.objects.create(course=self.c, title="Diffusion", uploader=self.friend)
+        MaterialFile.objects.create(material=self.m, mime="application/pdf", file=SimpleUploadedFile("a.pdf", b"%PDF-1.4 a"))
+        Question.objects.create(course=self.c, text="Q?", a="1", b="2", correct="b")
+        self.client.force_login(self.u)
+
+    def test_every_page_loads(self):
+        c, other = self.c, self.friend
+        for name, args in [("home", []), ("units", []), ("unit", [c.pk]), ("quiz", [c.pk]), ("add_question", [c.pk]),
+                           ("library", []), ("upload", []), ("read", [c.materials.first().pk]), ("people", []),
+                           ("person", [other.pk]), ("rooms", []), ("room", [self.room.pk]), ("report", [self.room.pk]),
+                           ("shop", []), ("profile", []), ("manifest", [])]:
+            r = self.client.get(reverse(name, args=args))
+            self.assertEqual(r.status_code, 200, name)
+            self.assertNotContains(r, "SECRET/", msg_prefix=name)  # reg numbers never leak
+
+    def test_home_counts_all_room_members(self):
+        self.assertContains(self.client.get(reverse("home")), "2 members")
+
+    def post(self, files, code="cpe324", title="", json=False, **k):
+        return self.client.post(reverse("upload"), {"code": code, "course_title": title, "files": files, **k},
+                                headers={"accept": "application/json"} if json else {})
+
+    def test_many_files_one_shelf(self):
+        pdf = lambda n: SimpleUploadedFile(f"{n}.pdf", b"%PDF-1.4 " + n.encode())  # noqa: E731
+        self.assertEqual(self.post([pdf("Week_1"), pdf("Week 2"), pdf("2024 exam")], titles=["", "Absorption", "Main 2024"],
+                                   kinds=["notes", "bogus", "paper"]).status_code, 302)
+        self.assertEqual(sorted(self.c.materials.values_list("title", "kind")),
+                         [("Absorption", "notes"), ("Diffusion", "notes"), ("Main 2024", "paper"), ("Week 1", "notes")])
+        again = self.post([pdf("Week_1"), pdf("Week 9")], json=True).json()
+        self.assertEqual((again["added"], again["skipped"]), (["Week 9"], ["Week 1"]))
+
+    def test_new_course_opens_a_shelf(self):
+        f = lambda: SimpleUploadedFile("a.pdf", b"%PDF-1.4 zz")  # noqa: E731
+        self.assertContains(self.post(f(), code="CPE 400"), "Add its title too")
+        self.assertEqual(self.post(f(), code="nonsense", title="X", json=True).status_code, 400)
+        self.post(f(), code=" cpe-400 ", title="HEAT TRANSFER")
+        c = Course.objects.get(code="CPE 400")
+        self.assertEqual((c.title, c.materials.count(), self.u.courses.filter(pk=c.pk).exists()), ("Heat Transfer", 1, True))
+        self.post(SimpleUploadedFile("b.pdf", b"%PDF-1.4 yy"), code="CPE400", title="Something Else")
+        self.assertEqual(Course.objects.filter(code="CPE 400").values_list("title", flat=True).get(), "Heat Transfer")
+        self.assertContains(self.client.get(reverse("library"), {"q": "cpe400"}), "2 found")
+
+    def test_photos_joined_or_not(self):
+        png = lambda n: SimpleUploadedFile(f"{n}.png", b"\x89PNG\r\n\x1a\n" + n.encode())  # noqa: E731
+        self.post([png("p1"), png("p2")], titles=["2023 paper", ""], join="1")
+        self.assertEqual(Material.objects.get(title="2023 paper").files.count(), 2)
+        self.post([png("x1"), png("x2")])
+        self.assertEqual(Material.objects.filter(title__in=["x1", "x2"]).count(), 2)
+
+    def test_upload_checks_the_bytes(self):
+        self.assertEqual(self.post(SimpleUploadedFile("x.pdf", b"<script>alert(1)</script>"), json=True).status_code, 400)
+        url = reverse("material_file", args=[self.m.files.first().pk])
+        self.assertEqual(self.client.get(url)["Content-Type"], "application/pdf")
+        self.client.logout()
+        self.assertEqual(self.client.get(url).status_code, 302)
+
+    def test_codes_and_titles(self):
+        for x in ("cpe312", "CPE-312", " Cpe  312 ", "CPE 312:"):
+            self.assertEqual(clean_code(x), "CPE 312")
+        self.assertEqual(clean_title("SCIENCE OF MATERIALS II"), "Science of Materials II")
+        self.assertEqual(clean_title("pH Control"), "pH Control")
+
+    def test_health(self):
+        self.assertEqual(self.client.get("/healthz", headers={"host": "healthcheck.railway.app"}).content, b"ok")
+
+    def test_three_reports_hide(self):
+        m = Material.objects.first()
+        for i in range(3):
+            self.client.force_login(student(f"R{i}", "Rep"))
+            self.client.post(reverse("material_action", args=[m.pk, "report"]))
+        self.assertEqual(self.client.get(reverse("read", args=[m.pk])).status_code, 404)
+        self.assertEqual(self.client.get(reverse("material_file", args=[m.files.first().pk])).status_code, 404)
+
+    def test_quiz_nudge_shop(self):
+        q = self.c.questions.first()
+        r = self.client.post(reverse("answer", args=[q.pk]), {"pick": q.correct}).json()
+        self.assertTrue(r["ok"])
+        to = self.room.members.exclude(pk=self.u.pk).first()
+        for _ in range(2):
+            self.client.post(reverse("nudge", args=[to.pk]), {"text": "anything rude"})
+        self.assertEqual(to.nudges_in.count(), 1)
+        self.assertNotEqual(to.nudges_in.get().text, "anything rude")
+        stranger = self.stranger
+        self.assertEqual(self.client.post(reverse("nudge", args=[stranger.pk])).status_code, 404)
+        User.objects.filter(pk=self.u.pk).update(coins=100)
+        self.client.post(reverse("shop"), {"item": "shades"})
+        self.client.post(reverse("shop"), {"item": "crown"})
+        self.u.refresh_from_db()
+        self.assertEqual((self.u.coins < 60, self.u.hat, self.u.owned), (True, "shades", ["shades"]))
+
+    def test_outsider_cannot_see_room(self):
+        self.client.force_login(student("OUT", "Out"))
+        self.assertEqual(self.client.get(reverse("room", args=[self.room.pk])).status_code, 404)
+
+    def test_admin_upload(self):
+        self.client.force_login(User.objects.create_superuser("BOSS", password="x", onboarded=True))
+        c = Course.objects.first()
+        r = self.client.post("/admin/study/material/add/", {
+            "course": c.pk, "title": "From admin", "kind": "notes", "order": 1, "files-TOTAL_FORMS": 1, "files-INITIAL_FORMS": 0,
+            "files-0-order": 0, "files-0-file": SimpleUploadedFile("a.pdf", b"%PDF-1.4 x")})
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(Material.objects.get(title="From admin").files.get().mime, "application/pdf")
+        for p in ("accounts/user/", "study/material/", "study/daylog/", "rooms/pact/", "rooms/room/", "study/question/"):
+            self.assertEqual(self.client.get("/admin/" + p).status_code, 200, p)
+
+
+class MigrationTests(TransactionTestCase):
+    def test_sample_content_is_removed_and_real_courses_added(self):
+        ex = MigrationExecutor(connection)
+        latest = ex.loader.graph.leaf_nodes()
+        ex.migrate([("study", "0002_courses_by_code"), ("accounts", "0003_courses_by_code"), ("rooms", "0001_initial")])
+        apps = ex.loader.project_state([("study", "0002_courses_by_code"), ("accounts", "0003_courses_by_code")]).apps
+        U, C = apps.get_model("accounts", "User"), apps.get_model("study", "Course")
+        C.objects.all().delete()
+        U.objects.create(username="REAL")
+        fake = U.objects.create(username="DEMO/001")
+        c = C.objects.create(code="SMA 2101", title="Old")
+        apps.get_model("study", "Material").objects.create(course=c, title="Old notes", uploader=fake)
+        ex = MigrationExecutor(connection)
+        ex.migrate(latest)
+        self.assertEqual(list(User.objects.values_list("username", flat=True)), ["REAL"])
+        self.assertEqual(list(Course.objects.values_list("code", flat=True)), ["CPE 312", "CPE 315", "CPE 324"])
+        self.assertFalse(Material.objects.exists())
+
+
+class DeployTests(TransactionTestCase):
+    def test_prepare_deploy_makes_one_admin(self):
+        with patch.dict("os.environ", ADMIN_USERNAME="boss", ADMIN_PASSWORD="long-enough-1"), patch("sys.stdout"):
+            call_command("prepare_deploy")
+            call_command("prepare_deploy")
+        self.assertTrue(User.objects.get(is_superuser=True).check_password("long-enough-1"))
