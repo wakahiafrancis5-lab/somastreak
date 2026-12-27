@@ -5,8 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>{% block title %}{{ APP_NAME }}{% endblock %}</title>
 <meta name="description" content="Study, keep the streak, get the degree.">
+<meta name="color-scheme" content="only light">
 <meta name="theme-color" content="#ffc21a">
-<script>try{var t=localStorage.theme}catch(e){}document.documentElement.dataset.theme=t||(matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light")</script>
+<script>try{var t=localStorage.theme}catch(e){}document.documentElement.dataset.theme=t==="dark"?"dark":"light"</script>
 <link rel="stylesheet" href="{% static 'css/app.css' %}">
 <link rel="icon" href="{% static 'img/icon-192.png' %}">
 <link rel="apple-touch-icon" href="{% static 'img/icon-192.png' %}">
@@ -26,7 +27,6 @@
     <a class="item desk" href="{% url 'shop' %}" {% if n == "shop" %}aria-current="page"{% endif %}><i>🛍️</i>Shop</a>
     <a class="item" href="{% url 'profile' %}" {% if n == "profile" %}aria-current="page"{% endif %}><i>🪶</i>Me</a>
     <div class="foot">
-      <button class="link" data-theme-toggle>Light / dark</button>
       <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="link">Log out</button></form>
     </div>
   </nav>
@@ -37,6 +37,7 @@
       <a class="stat num {% if not today.completed_at %}off{% endif %}" href="{% url 'profile' %}" title="{% if today.completed_at %}Streak safe today{% else %}Not safe yet today{% endif %}">🔥 {{ request.user.live_streak }}<span class="sr"> day streak</span></a>
       <a class="stat num" href="{% url 'shop' %}" title="Coins">🪙 {{ request.user.coins }}<span class="sr"> coins</span></a>
       <a class="stat num" href="{% url 'people' %}" title="XP">⚡ {{ request.user.xp }}<span class="sr"> XP</span></a>
+      <button class="ico theme" data-theme-toggle type="button" aria-label="Switch between light and dark mode" title="Light or dark"></button>
     </header>
     <main>{% block content %}{% endblock %}</main>
   </div>
