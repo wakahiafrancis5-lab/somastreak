@@ -2,6 +2,7 @@ from django import forms
 from django.contrib import admin
 from django.db.models import Count
 
+from .convert import OFFICE, ConversionError, to_pdf
 from .forms import fingerprint, sniff
 from .models import Course, DayLog, Material, MaterialFile, Question
 
@@ -14,10 +15,16 @@ class FileForm(forms.ModelForm):
     def clean_file(self):
         f = self.cleaned_data["file"]
         if "file" in self.changed_data:
-            self.instance.mime = sniff(f) or ""
-            if not self.instance.mime:
-                raise forms.ValidationError("PDF, JPG, PNG or WebP only.")
+            kind = sniff(f)
+            if not kind or kind == "locked":
+                raise forms.ValidationError("PDF, PowerPoint, Word, JPG, PNG or WebP only, without a password.")
             self.instance.sha = fingerprint(f)
+            if kind in OFFICE:
+                try:
+                    f, kind = to_pdf(f, kind), "application/pdf"
+                except ConversionError as e:
+                    raise forms.ValidationError(str(e))
+            self.instance.mime = kind
         return f
 
 

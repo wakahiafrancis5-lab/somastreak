@@ -24,7 +24,7 @@ git push -u origin main
 
 ## 3. Railway
 
-1. **New Project > Deploy from GitHub repo**, and pick the repo. It finds the `Dockerfile` by itself. The first deploy fails until the variables exist. That's expected.
+1. **New Project > Deploy from GitHub repo**, and pick the repo. It finds the `Dockerfile` by itself. Builds take a few minutes, because the PowerPoint converter is large. The first deploy fails until the variables exist. That's expected.
 2. Open the service, **Variables > Raw Editor**, and paste this with your own values:
 
 ```
@@ -43,7 +43,7 @@ ADMIN_PASSWORD=
 
 3. **Settings > Networking > Generate Domain**. That's the link you share.
 4. **Settings > Deploy > Healthcheck Path**: `/healthz`. Keep replicas at 1.
-5. Deploy. The log should say `File storage works` and `Admin created`.
+5. Deploy. The log should say `File storage works`, `PowerPoint and Word converter: ready` and `Admin created`.
 6. Log in at `/admin/`, then delete `ADMIN_PASSWORD` from the variables.
 
 Every later `git push` redeploys and updates the database by itself.
@@ -62,6 +62,7 @@ Every later `git push` redeploys and updates the database by itself.
 
 - Supabase Free holds 1 GB of files, 50 MB per file, and 5 GB of downloads a month. At about 5 MB a PDF, that's roughly 200 PDFs.
 - Supabase Free pauses a project after a week with no activity. Restore it from the dashboard.
+- Converting a 40-slide PowerPoint used about 400 MB of memory in testing, on top of the app itself. Railway Free gives 0.5 GB, so it can crash there. Plan on Hobby, or ask people to post PDFs until you upgrade.
 - Railway Free sleeps when idle, so the first visit is slow. Hobby stays on.
 - Check supabase.com/pricing and railway.com/pricing before you pay for anything.
 

@@ -4,13 +4,13 @@
 <div class="duo">{% include "partials/field.html" with field=form.code %}{% include "partials/field.html" with field=form.course_title %}</div>
 <datalist id="codes">{% for c in codes %}<option value="{{ c.code }}">{{ c.title }}</option>{% endfor %}</datalist>
 <p class="pill" id="where" hidden style="white-space:normal;justify-self:start"></p>
-<label class="drop" for="{{ form.files.id_for_label }}"><span style="font-size:2.2rem">📎</span><b>Choose files</b><span class="small mute">PDFs, or photos of the pages. Up to {{ max_mb }} MB each. You can choose again to add more.</span>{{ form.files }}</label>
+<label class="drop" for="{{ form.files.id_for_label }}"><span style="font-size:2.2rem">📎</span><b>Choose files</b><span class="small mute">PDF, PowerPoint, Word, or photos of the pages. Up to {{ max_mb }} MB each. You can choose again to add more.</span>{{ form.files }}</label>
 {% for e in form.files.errors %}<p class="err">{{ e }}</p>{% endfor %}
 <div id="files" class="stack tight"></div>
 <label class="opt" id="joinbox" hidden><input type="checkbox" name="join" value="1" id="join" checked><span class="grow">My photos are pages of one document<br><span class="small mute">Leave this on for a past paper you photographed page by page.</span></span><span id="joinmark">✅</span></label>
 <p class="err" id="uperr" role="alert" hidden></p>
 <button class="btn" id="go">Post</button>
-<p class="small mute">Word or PowerPoint file? Save it as a PDF first. Only post what you're allowed to share, and no leaked exams: three reports and it disappears.</p>
+<p class="small mute">PowerPoint and Word files are turned into PDFs for you. Animations and videos inside them don't survive. Only post what you're allowed to share, and no leaked exams: three reports and it disappears.</p>
 <template id="kinds">{% for v,l in kinds %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</template></form>
 <div class="card stack" id="result" hidden style="max-width:680px"><h1></h1><p></p><ul class="small mute" hidden></ul><div class="row wrap"><a class="btn" id="shelf">See the shelf</a><a class="btn ghost" href="{% url 'upload' %}">Post more</a></div></div>
 {{ codes|json_script:"known" }}{% endblock %}

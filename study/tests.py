@@ -1,5 +1,8 @@
+import io
 import shutil
 import tempfile
+import unittest
+import zipfile
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -15,6 +18,7 @@ from accounts.models import User
 from rooms.models import Pact, PactMember, Room
 from rooms.services import month_report, scoreboard
 from study import services
+from study.convert import ConversionError, find_soffice
 from study.models import Course, DayLog, Material, MaterialFile, Question, clean_code, clean_title
 
 MEDIA = tempfile.mkdtemp()
@@ -270,6 +274,42 @@ class SiteTests(TestCase):
         self.assertEqual(self.client.get(url)["Content-Type"], "application/pdf")
         self.client.logout()
         self.assertEqual(self.client.get(url).status_code, 302)
+
+    def fake_office(self, inner):
+        b = io.BytesIO()
+        with zipfile.ZipFile(b, "w") as z:
+            z.writestr(inner, "<x/>")
+        return SimpleUploadedFile("Lecture.pptx", b.getvalue())
+
+    def test_powerpoint_is_stored_as_pdf_once(self):
+        with patch("study.views.to_pdf", return_value=SimpleUploadedFile("o.pdf", b"%PDF-1.4 slides")) as conv:
+            self.post(self.fake_office("ppt/presentation.xml"), json=True)
+            r = self.post(self.fake_office("ppt/presentation.xml"), json=True).json()
+        self.assertEqual((conv.call_count, r["skipped"]), (1, ["Lecture"]))
+        f = Material.objects.get(title="Lecture").files.get()
+        self.assertEqual((f.mime, f.file.name[-4:]), ("application/pdf", ".pdf"))
+
+    def test_failed_conversion_leaves_nothing(self):
+        with patch("study.views.to_pdf", side_effect=ConversionError("nope")):
+            r = self.post(self.fake_office("ppt/presentation.xml"), code="CPE 999", title="New", json=True)
+        self.assertEqual((r.status_code, r.json()["error"]), (422, "nope"))
+        self.assertFalse(Course.objects.filter(code="CPE 999").exists())
+
+    def test_other_zips_and_locked_files_refused(self):
+        self.assertEqual(self.post(self.fake_office("xl/workbook.xml"), json=True).status_code, 400)
+        ole = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + "EncryptedPackage".encode("utf-16-le")
+        self.assertIn("password", self.post(SimpleUploadedFile("a.pptx", ole), json=True).json()["error"])
+
+    @unittest.skipUnless(find_soffice(), "LibreOffice is not installed")
+    def test_real_conversion(self):
+        b = io.BytesIO()
+        with zipfile.ZipFile(b, "w") as z:
+            z.writestr("mimetype", "application/vnd.oasis.opendocument.text")
+            z.writestr("META-INF/manifest.xml", '<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"><manifest:file-entry manifest:full-path="/" manifest:media-type="application/vnd.oasis.opendocument.text"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/></manifest:manifest>')
+            z.writestr("content.xml", '<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.2"><office:body><office:text><text:p>Hello</text:p></office:text></office:body></office:document-content>')
+        self.assertEqual(self.post(SimpleUploadedFile("n.odt", b.getvalue()), json=True).json()["added"], ["n"])
+        with MaterialFile.objects.get(material__title="n").file.open() as f:
+            self.assertTrue(f.read(5) == b"%PDF-")
 
     def test_codes_and_titles(self):
         for x in ("cpe312", "CPE-312", " Cpe  312 ", "CPE 312:"):

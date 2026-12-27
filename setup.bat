@@ -42,6 +42,16 @@ echo.
 if errorlevel 1 echo  No admin created. Run setup.bat again whenever you want one.
 
 :done
+if exist "%ProgramFiles%\LibreOffice\program\soffice.exe" goto finish
+echo.
+echo  Optional: LibreOffice (free, about 350 MB) lets the site turn PowerPoint
+echo  and Word into PDF on this computer. The online version has it built in.
+choice /c YN /m " Install it now"
+if errorlevel 2 goto finish
+winget install -e --id TheDocumentFoundation.LibreOffice --accept-package-agreements --accept-source-agreements
+if errorlevel 1 echo  That didn't work. Get it from https://www.libreoffice.org/download/
+
+:finish
 echo.
 echo  All done. Now double-click start.bat
 echo.

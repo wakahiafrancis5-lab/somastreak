@@ -5,6 +5,7 @@ from django import forms
 from django.conf import settings
 from django.utils import timezone
 
+from .convert import office_kind
 from .models import Course, Exam, Question, clean_code, clean_title
 
 
@@ -20,7 +21,7 @@ def sniff(f):
         return "image/jpeg"
     if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
         return "image/webp"
-    return None
+    return office_kind(f)
 
 
 def fingerprint(f):
@@ -36,7 +37,7 @@ class ManyFiles(forms.ClearableFileInput):
 
 
 class ManyFilesField(forms.FileField):
-    widget = ManyFiles(attrs={"accept": ".pdf,image/png,image/jpeg,image/webp"})
+    widget = ManyFiles(attrs={"accept": ".pdf,.pptx,.ppt,.ppsx,.docx,.doc,.odp,.odt,image/png,image/jpeg,image/webp"})
 
     def clean(self, data, initial=None):
         files = [super(ManyFilesField, self).clean(f, initial) for f in (data or [None])]
@@ -46,8 +47,10 @@ class ManyFilesField(forms.FileField):
             if f.size > settings.MAX_UPLOAD_MB * 1024 * 1024:
                 raise forms.ValidationError(f"{f.name} is over {settings.MAX_UPLOAD_MB} MB. Compress it or split it.")
             f.sniffed = sniff(f)
+            if f.sniffed == "locked":
+                raise forms.ValidationError(f"{f.name} has a password. Remove it, then post again.")
             if not f.sniffed:
-                raise forms.ValidationError(f"{f.name} is not a PDF, JPG, PNG or WebP. Export it as a PDF first.")
+                raise forms.ValidationError(f"{f.name} is not a PDF, PowerPoint, Word file or photo.")
         return files
 
 

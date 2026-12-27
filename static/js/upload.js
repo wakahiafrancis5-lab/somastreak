@@ -44,8 +44,9 @@
     if (items.some((i) => i.file.name === file.name && i.file.size === file.size)) return;
     if (items.length >= MAX) return fail(`${MAX} files at a time. Post these, then do the rest.`);
     const photo = isPhoto(file);
-    if (!photo && !/\.pdf$/i.test(file.name) && file.type !== "application/pdf")
-      return fail(`${file.name} is not a PDF or photo. Save it as a PDF first.`);
+    const office = /\.(pptx?|ppsx|docx?|odp|odt)$/i.test(file.name);
+    if (!photo && !office && !/\.pdf$/i.test(file.name) && file.type !== "application/pdf")
+      return fail(`${file.name} is not a PDF, PowerPoint, Word file or photo.`);
     if (!photo && file.size > MAXMB * 1048576) return fail(`${file.name} is over ${MAXMB} MB. Compress it or split it.`);
     const el = document.createElement("div");
     el.className = "file";
@@ -57,14 +58,15 @@
     kind.setAttribute("aria-label", "Type");
     kind.append($("kinds").content.cloneNode(true));
     kind.value = guess(name.value);
+    if (kind.value === "notes" && /\.(ppt|pptx|ppsx|odp)$/i.test(file.name)) kind.value = "slides";
     const x = document.createElement("button");
     x.type = "button"; x.className = "ico"; x.textContent = "✕"; x.setAttribute("aria-label", "Remove " + file.name);
     const note = document.createElement("span");
     note.className = "note small mute";
-    note.textContent = `${photo ? "Photo" : "PDF"}, ${(file.size / 1048576).toFixed(1)} MB`;
+    note.textContent = `${photo ? "Photo" : office ? "Will become a PDF" : "PDF"}, ${(file.size / 1048576).toFixed(1)} MB`;
     el.append(name, kind, x, note);
     list.append(el);
-    const it = { file, photo, el, name, kind, note, x, done: false };
+    const it = { file, photo, office, el, name, kind, note, x, done: false };
     x.onclick = () => { items.splice(items.indexOf(it), 1); el.remove(); refresh(); };
     items.push(it);
   }
@@ -148,7 +150,10 @@
       bar.className = "bar"; bar.innerHTML = "<i style='width:0'></i>";
       g[0].el.append(bar);
       g.forEach((i) => { i.x.hidden = true; i.el.classList.remove("bad"); });
-      const d = await send(g, (p) => (bar.firstChild.style.width = p * 100 + "%"));
+      const d = await send(g, (p) => {
+        bar.firstChild.style.width = p * 100 + "%";
+        if (p >= 1 && g[0].office) { g[0].note.textContent = "Turning it into a PDF. Big slides take a minute…"; go.textContent = `Converting ${n + 1} of ${groups.length}…`; }
+      });
       bar.remove();
       for (const i of g) {
         i.done = !d.error; i.x.hidden = i.done;

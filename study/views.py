@@ -17,6 +17,7 @@ from django.views.decorators.http import require_POST
 from rooms.models import Room
 
 from . import game, services
+from .convert import OFFICE, ConversionError, to_pdf
 from .forms import CourseFields, ExamForm, QuestionForm, UploadForm, fingerprint
 from .models import Course, Exam, Material, MaterialFile, MaterialProgress, Question, clean_code
 from .remarks import READER, remark
@@ -179,10 +180,13 @@ def _file_away(user, course, d, titles, kinds, join):
         if known.values("sha").distinct().count() == len({f.sha for f in g["files"]}):
             skipped.append(g["title"])
             continue
+        # Fingerprints are of the original file, so the same slides posted twice are caught before converting.
+        ready = [(to_pdf(f, f.sniffed), "application/pdf", f.sha) if f.sniffed in OFFICE else (f, f.sniffed, f.sha)
+                 for f in g["files"]]
         with transaction.atomic():
             m = Material.objects.create(course=course, title=g["title"][:140], kind=g["kind"], uploader=user)
-            for i, f in enumerate(g["files"]):
-                MaterialFile.objects.create(material=m, file=f, mime=f.sniffed, sha=f.sha, order=i)
+            for i, (f, mime, sha) in enumerate(ready):
+                MaterialFile.objects.create(material=m, file=f, mime=mime, sha=sha, order=i)
         added.append(m.title)
     return added, skipped
 
@@ -196,15 +200,21 @@ def upload(request):
                       initial={"code": here.code, "course_title": here.title} if here else None)
     if request.method == "POST" and form.is_valid():
         d = form.cleaned_data
-        course, _ = Course.shelf(d["code"], d["course_title"], u)
+        course, new = Course.shelf(d["code"], d["course_title"], u)
         try:
             added, skipped = _file_away(u, course, d, request.POST.getlist("titles"), request.POST.getlist("kinds"),
                                         request.POST.get("join") == "1")
-        except Exception:
-            log.exception("Upload could not be stored")
+        except Exception as e:
+            if new and not course.materials.exists():
+                course.delete()  # don't leave an empty shelf behind
+            if isinstance(e, ConversionError):
+                error, status = str(e), 422
+            else:
+                log.exception("Upload could not be stored")
+                error, status = "The file store didn't answer. Try again in a minute.", 502
             if wants_json:
-                return JsonResponse({"error": "The file store didn't answer. Try again."}, status=502)
-            messages.error(request, "The file store didn't answer. Try again in a minute.")
+                return JsonResponse({"error": error}, status=status)
+            messages.error(request, error)
             return redirect("upload")
         u.courses.add(course)
         for _ in added:

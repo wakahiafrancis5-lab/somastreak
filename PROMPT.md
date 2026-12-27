@@ -12,7 +12,7 @@ Build a complete, runnable Django project called **SomaStreak**: a fun study sit
 
 **Studying.** Start with three courses: CPE 312 Fluid Mechanics, CPE 315 Particle Technology, CPE 324 Mass Transfer. Each course is a shelf in the library and shows its materials as a winding path of big round buttons. PDFs and photos open inside the site with PDF.js and resume at the last page.
 
-**Posting.** Any student types a course code and course title, then selects many files at once. They go to that course's shelf; a new code opens a new shelf. `cpe324` and `CPE-324` are the same course. Several photos can form one paper. Send files one by one with progress and retry, shrink photos in the browser, skip files already on the shelf, check real file contents, and hide a material after three reports.
+**Posting.** Any student types a course code and course title, then selects many files at once. They go to that course's shelf; a new code opens a new shelf. `cpe324` and `CPE-324` are the same course. PowerPoint and Word files are converted to PDF on the server with LibreOffice. Several photos can form one paper. Send files one by one with progress and retry, shrink photos in the browser, skip files already on the shelf, check real file contents, and hide a material after three reports.
 
 **Timer.** It runs only while the reading page is visible and in use. It pauses when the student leaves, closes the tab, goes offline or is idle for 5 minutes, and continues later the same day. The server must calculate the time, so changing the clock or opening many tabs earns nothing.
 

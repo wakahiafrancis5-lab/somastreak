@@ -1,6 +1,11 @@
 FROM python:3.13-slim
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
+# LibreOffice turns PowerPoint and Word into PDF. The fonts stand in for Calibri, Cambria, Arial and Times.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        libreoffice-impress libreoffice-writer libreoffice-math \
+        fonts-crosextra-carlito fonts-crosextra-caladea fonts-liberation fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt requirements-prod.txt ./
 RUN pip install --no-cache-dir -r requirements-prod.txt
 COPY . .

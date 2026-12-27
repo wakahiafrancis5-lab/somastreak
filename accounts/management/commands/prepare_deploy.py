@@ -9,6 +9,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
 
 from accounts.models import User, clean_reg
+from study.convert import find_soffice
 
 
 class Command(BaseCommand):
@@ -18,6 +19,7 @@ class Command(BaseCommand):
         call_command("migrate", interactive=False, verbosity=1)
         self.lock_tables()
         self.check_storage()
+        self.stdout.write("PowerPoint and Word converter: " + ("ready" if find_soffice() else "NOT INSTALLED"))
         self.first_admin()
 
     def lock_tables(self):
