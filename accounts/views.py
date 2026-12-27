@@ -4,6 +4,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
+from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -13,8 +14,9 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from study import services
-from study.game import BADGES, SHOP
+from study.game import BADGES, PEEK_PRICE, SHOP
 from study.models import Course
+from study.remarks import peek_remark, say
 
 from .forms import JoinForm, PinForm, ProfileForm, WelcomeForm
 from .models import COLORS, User
@@ -137,32 +139,59 @@ def set_pin(request):
 
 @login_required
 def people(request):
-    q = request.GET.get("q", "").strip()
-    qs = User.objects.filter(onboarded=True, is_active=True)
-    if q:
-        qs = qs.filter(display_name__icontains=q)
-    rows = services.progress_rows(qs)
-    sort = request.GET.get("sort", "week")
+    """Roommates (and paid peeks) show progress. Everyone else is only a name with a lock."""
+    me = request.user
+    q, sort = request.GET.get("q", "").strip(), request.GET.get("sort", "week")
+    everyone = User.objects.filter(onboarded=True, is_active=True)
+    mine = services.visible_ids(me)
+    rows = services.progress_rows(everyone.filter(pk__in=mine))
     key = {"streak": lambda r: r["u"].live_streak, "today": lambda r: r["seconds"]}.get(sort, lambda r: r["week_xp"])
     rows.sort(key=lambda r: (-key(r), r["u"].name.lower()))
     for i, r in enumerate(rows, 1):
         r["rank"] = i
+    others = everyone.exclude(pk__in=mine).order_by("display_name", "pk")
+    if q:
+        others = others.filter(display_name__icontains=q)
+        rows = [r for r in rows if q.casefold() in r["u"].name.casefold()]
     return render(request, "accounts/people.html", {
-        "rows": rows[:100], "total": len(rows), "q": q, "sort": sort,
-        "live": sum(r["u"].studying_now for r in rows),
-    })
+        "rows": rows, "q": q, "sort": sort, "alone": len(mine) == 1, "price": PEEK_PRICE,
+        "page": Paginator(others, 40).get_page(request.GET.get("page"))})
+
+
+def _peek_tries(session):
+    """How many locked doors this student has knocked on today."""
+    today = str(timezone.localdate())
+    day, n = session.get("peeks") or (today, 0)
+    session["peeks"] = [today, n + 1 if day == today else 1]
+    return session["peeks"][1]
 
 
 @login_required
 def person(request, pk):
     p = get_object_or_404(User, pk=pk, onboarded=True, is_active=True)
+    me = request.user
+    if not services.can_see(me, p):
+        return render(request, "accounts/locked.html", {
+            "p": p, "price": PEEK_PRICE, "short": max(0, PEEK_PRICE - me.coins),
+            "remark": peek_remark(request.session, me, services.today_log(me), p, PEEK_PRICE, _peek_tries(request.session))})
     have = set(p.badges.values_list("key", flat=True))
     return render(request, "accounts/person.html", {
         "p": p, "row": services.progress_rows(User.objects.filter(pk=pk))[0],
         "heat": services.heatmap(p), "stats": services.lifetime(p),
         "badges": [b for b in BADGES if b["key"] in have],
-        "can_nudge": services.share_room(request.user, p),
+        "can_nudge": services.share_room(me, p),
+        "paid": me.peeks.filter(target=p, date=timezone.localdate()).exists() and not services.share_room(me, p),
     })
+
+
+@login_required
+@require_POST
+def peek(request, pk):
+    p = get_object_or_404(User, pk=pk, onboarded=True, is_active=True)
+    allowed, paid = services.buy_peek(request.user, p)
+    if paid:
+        messages.success(request, say(request.session, "peek_paid", them=p.first, price=PEEK_PRICE)["text"])
+    return redirect("person", pk)  # not enough coins: the locked page explains
 
 
 @login_required

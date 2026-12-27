@@ -20,7 +20,7 @@ from . import game, services
 from .convert import OFFICE, ConversionError, to_pdf
 from .forms import CourseFields, ExamForm, QuestionForm, UploadForm, fingerprint
 from .models import Course, Exam, Material, MaterialFile, MaterialProgress, Question, clean_code
-from .remarks import READER, remark
+from .remarks import POSTED, READER, remark
 
 log = logging.getLogger(__name__)
 
@@ -61,7 +61,7 @@ def home(request):
         nxt = fresh.select_related("course").first()
         resume = MaterialProgress(user=u, material=nxt) if nxt else None
     return render(request, "study/home.html", {
-        "log": log, "remark": remark(u, log, exams[0] if exams else None), "resume": resume,
+        "log": log, "remark": remark(request.session, u, log, exams[0] if exams else None), "resume": resume,
         "quests": services.quests_for(u, log), "exams": exams, "exam_form": ExamForm(u), "nudges": nudges,
         "courses": _with_progress(u, u.courses.all()), "rooms": Room.objects.filter(pk__in=u.rooms.all()).annotate(n=Count("members")),
         "week": services.heatmap(u, 1)[0], "tomorrow_goal": u.goal_minutes if u.goal_minutes != log.goal_minutes else None,
@@ -222,9 +222,9 @@ def upload(request):
             celebrate(request, services.record(u, "uploads", game.XP_UPLOAD if earns else 0))
         url = reverse("unit", args=[course.pk])
         if wants_json:
-            return JsonResponse({"added": added, "skipped": skipped, "url": url, "shelf": str(course)})
+            return JsonResponse({"added": added, "skipped": skipped, "url": url, "shelf": str(course), "say": random.choice(POSTED)})
         if added:
-            messages.success(request, f"{len(added)} posted to {course.code}. The whole class owes you lunch.")
+            messages.success(request, f"{len(added)} posted to {course.code}. {random.choice(POSTED)}")
         if skipped:
             messages.error(request, f"Already on the shelf: {', '.join(skipped)}")
         return redirect(url)

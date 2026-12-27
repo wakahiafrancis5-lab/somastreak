@@ -108,3 +108,14 @@ class Badge(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["user", "key"], name="one_badge_each")]
+
+
+class Peek(models.Model):
+    """Paid access to one student's progress. Lasts until midnight."""
+
+    viewer = models.ForeignKey(User, on_delete=models.CASCADE, related_name="peeks")
+    target = models.ForeignKey(User, on_delete=models.CASCADE, related_name="peeked_by")
+    date = models.DateField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["viewer", "target", "date"], name="one_peek_a_day")]

@@ -11,6 +11,7 @@ urlpatterns = [
     path("me/pin/", views.set_pin, name="set_pin"),
     path("people/", views.people, name="people"),
     path("people/<int:pk>/", views.person, name="person"),
+    path("people/<int:pk>/peek/", views.peek, name="peek"),
     path("shop/", views.shop, name="shop"),
     path("manifest.webmanifest", views.manifest, name="manifest"),
 ]

@@ -18,7 +18,16 @@
   let running = false, sent = 0, lastMove = Date.now(), stretch = 0, halfSaid = base >= goal / 2;
   let page = 0, pages = 0, seq = 0, sayT;
 
-  const any = (a) => a[Math.floor(Math.random() * a.length)];
+  // Works through every line in random order before any repeats, even across page loads.
+  function any(a) {
+    let used = [];
+    try { used = JSON.parse(localStorage.heard || "[]"); } catch {}
+    let left = a.filter((x) => !used.includes(x));
+    if (!left.length) { const last = used.findLast?.((x) => a.includes(x)); used = used.filter((x) => !a.includes(x)); left = a.filter((x) => x !== last); }
+    const pick = left[Math.floor(Math.random() * left.length)];
+    try { localStorage.heard = JSON.stringify([...used, pick].slice(-60)); } catch {}
+    return pick;
+  }
   function speak(text) {
     say.querySelector("p").textContent = text;
     say.classList.add("on");

@@ -33,13 +33,14 @@ python manage.py runserver
 | Sick note | Covers one missed day automatically. New students get one, then one every 7 streak days (max 3), or buy with coins. Doesn't count in bets. |
 | Bets | Everyone joins before the start date. Each day needs your own goal **and** the bet's minimum minutes. Break it and you owe the stake, shared among survivors. The app only keeps score; no money moves through it. Someone else in the bet confirms payment. |
 | Posting | Type a course code and title, then pick many files. `cpe324` and `CPE-324` land on the same shelf. A new code opens a new shelf. The first title for a code wins; an admin can edit it. The same file is never stored twice on one shelf. |
+| Who sees progress | You, and anyone who shares a study room with you. Everyone else sees only your name, unless they pay 100 coins to peek until midnight (`PEEK_PRICE`). |
 | Uploads | PDF, PowerPoint, Word, JPG, PNG, WebP, up to 50 MB each. PowerPoint and Word become PDFs on the server through LibreOffice (`study/convert.py`), one at a time. Photos are shrunk in the browser first. Only logged-in users can open them. Three reports hide a material until an admin clears it. |
 
 ## Where to change things
 
 | Want to change | File |
 |---|---|
-| Korongo's jokes | `study/remarks.py` |
+| Korongo's lines and tones | `study/remarks.py` |
 | XP, coins, quests, badges, shop, nudges | `study/game.py` |
 | Colours and style | top of `static/css/app.css` |
 | Timer, streak logic | `study/services.py` |

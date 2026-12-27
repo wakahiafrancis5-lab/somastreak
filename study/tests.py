@@ -18,6 +18,7 @@ from accounts.models import User
 from rooms.models import Pact, PactMember, Room
 from rooms.services import month_report, scoreboard
 from study import services
+from study.remarks import LINES, say
 from study.convert import ConversionError, find_soffice
 from study.models import Course, DayLog, Material, MaterialFile, Question, clean_code, clean_title
 
@@ -319,6 +320,42 @@ class SiteTests(TestCase):
 
     def test_health(self):
         self.assertEqual(self.client.get("/healthz", headers={"host": "healthcheck.railway.app"}).content, b"ok")
+
+    def test_progress_is_private_outside_rooms(self):
+        hit(self.stranger, 0, minutes=77)
+        User.objects.filter(pk=self.stranger.pk).update(streak=43, streak_date=timezone.localdate(), coins=0)
+        page = self.client.get(reverse("people"))
+        self.assertContains(page, "Stranger Two")
+        self.assertNotContains(page, "1h 17m")
+        self.assertNotContains(page, "🔥 43")
+        url, pay = reverse("person", args=[self.stranger.pk]), reverse("peek", args=[self.stranger.pk])
+        for _ in range(12):  # whatever Korongo says, it gives nothing away
+            r = self.client.get(url)
+            self.assertTemplateUsed(r, "accounts/locked.html")
+            self.assertNotContains(r, "1h 17m")
+            self.assertNotContains(r, "🔥 43")
+        self.assertContains(self.client.get(reverse("person", args=[self.friend.pk])), "Nudge")  # roommates are free
+
+        User.objects.filter(pk=self.u.pk).update(coins=99)
+        self.client.post(pay)
+        self.assertTemplateUsed(self.client.get(url), "accounts/locked.html")
+        User.objects.filter(pk=self.u.pk).update(coins=250)
+        self.client.post(pay)
+        self.client.post(pay)  # a double tap is charged once
+        self.u.refresh_from_db()
+        self.assertEqual(self.u.coins, 150)
+        self.assertContains(self.client.get(url), "1h 17m")
+        self.u.peeks.update(date=timezone.localdate() - timedelta(days=1))
+        self.assertTemplateUsed(self.client.get(url), "accounts/locked.html")
+
+    def test_lines_do_not_repeat(self):
+        words = dict.fromkeys("name left goal streak day gone unit days them price short".split(), "x")
+        for bucket, lines in LINES.items():
+            s, heard = {}, []
+            for _ in range(3 * len(lines)):
+                heard.append(say(s, bucket, **words)["text"])
+            self.assertEqual(len(set(heard[:len(lines)])), len(lines), bucket)
+            self.assertTrue(all(a != b for a, b in zip(heard, heard[1:])), bucket)
 
     def test_three_reports_hide(self):
         m = Material.objects.first()

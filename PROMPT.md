@@ -18,7 +18,7 @@ Build a complete, runnable Django project called **SomaStreak**: a fun study sit
 
 **Streak.** Reaching the daily goal adds one day. Missing it resets the streak. Goal changes start tomorrow. Keep one record per student per day as the source of truth.
 
-**Everyone.** A page where all students see each other's goal, progress today, streak and weekly XP, and who is studying right now.
+**Privacy.** Progress is visible only to people who share a study room. Everyone else is just a name with a lock. Peeking costs 100 coins and lasts until midnight. Knocking on a locked profile gets a teasing remark about the visitor's own progress, never a hint about the other student's.
 
 **Rooms.** Create a room and invite friends by link, code or WhatsApp. Show live progress, the last 7 days, and a monthly report with a day-by-day grid.
 
@@ -28,7 +28,7 @@ Build a complete, runnable Django project called **SomaStreak**: a fun study sit
 
 **Look.** The energy of Duolingo (chunky buttons, confetti, a mascot with opinions) but original: matatu yellow on dark ink, and a judgmental marabou stork called Korongo, drawn in SVG.
 
-**Voice.** Korongo's remarks depend on the time, progress, streak and exams. Teasing, never cruel. Examples:
+**Voice.** Korongo's remarks depend on the time, progress, streak and exams. Teasing, never cruel. Rotate tones (dry, dramatic, hype, soft, auntie, coach) and do not repeat a line the student heard recently. Examples:
 - 9pm, nothing studied: "I thought you were going to laze around all day long. Anyway, let's save the semester."
 - Morning: "Hello Peter. That degree won't earn itself."
 - Came back to the tab: "Was WhatsApp worth it? Continue."

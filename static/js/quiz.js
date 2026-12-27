@@ -3,8 +3,8 @@
   const bar = document.getElementById("qbar");
   const end = document.getElementById("end");
   const any = (a) => a[Math.floor(Math.random() * a.length)];
-  const YES = ["Correct. Who are you?", "Yes! Frame that one.", "Right. Even I didn't know that.", "Clean."];
-  const NO = ["No. But said with confidence.", "Wrong. Better here than in the exam.", "Close. Not really, but close."];
+  const YES = ["Correct. Who are you?", "Yes! Frame that one.", "Right. Even I didn't know that.", "Clean.", "Look at you, using your head.", "Yes. Do that in the exam.", "Correct. I'm almost impressed.", "That's the one. Next."];
+  const NO = ["No. But said with confidence.", "Wrong. Better here than in the exam.", "Close. Not really, but close.", "Brave choice. Wrong, but brave.", "The notes covered this. The notes are hurt.", "Nope. Now you'll never forget it.", "That answer exists. Just not here."];
   let i = 0, score = 0;
 
   function show() {

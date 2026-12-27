@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% load soma %}{% block title %}{{ p.name }} · {{ APP_NAME }}{% endblock %}
+{% block content %}<div class="stack" style="max-width:640px;margin:0 auto">
+<section class="stage">{% korongo remark.mood request.user.hat request.user.color %}<p class="bubble">{{ remark.text }}</p><span style="grid-column:1/-1;height:14px"></span></section>
+<section class="card stack"><div class="row">{% avatar p 64 %}<div class="grow"><h1>{{ p.name }}</h1><p class="mute">🔒 Progress is private</p></div></div>
+{% if short %}<p>A peek costs <b>🪙 {{ price }}</b>. You have <b>🪙 {{ request.user.coins }}</b>, so you're {{ short }} short.</p><a class="btn" href="{% url 'home' %}">Go and earn some</a>
+{% else %}<form method="post" action="{% url 'peek' p.pk %}" class="stack tight">{% csrf_token %}<button class="btn wide">Pay 🪙 {{ price }} to peek</button><p class="small mute" style="text-align:center">You have 🪙 {{ request.user.coins }}. Lasts until midnight. No refunds, no regrets.</p></form>{% endif %}
+<p class="small mute">Know them? <a href="{% url 'rooms' %}">Invite them to a study room</a> and you both see each other for free.</p></section>
+</div>{% endblock %}

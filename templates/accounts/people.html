@@ -1,11 +1,15 @@
-{% extends "base.html" %}{% load soma %}{% block title %}Everyone · {{ APP_NAME }}{% endblock %}
+{% extends "base.html" %}{% load soma %}{% block title %}People · {{ APP_NAME }}{% endblock %}
 {% block content %}<div class="stack">
-<div class="head"><div><h1>Everyone's progress</h1><p class="mute">{{ total }} student{{ total|pluralize }}. Weekly XP resets on Monday.</p></div></div>
-<div class="row wrap between"><div class="tabs"><a href="?sort=week" {% if sort == "week" %}aria-current="true"{% endif %}>This week</a><a href="?sort=streak" {% if sort == "streak" %}aria-current="true"{% endif %}>Streak</a><a href="?sort=today" {% if sort == "today" %}aria-current="true"{% endif %}>Today</a></div>
-<form class="row"><input type="hidden" name="sort" value="{{ sort }}"><input name="q" value="{{ q }}" placeholder="Find a classmate" aria-label="Find a classmate"><button class="btn sm">Find</button></form></div>
-<div id="people" data-refresh="30">{% if live %}<p class="pill live" style="margin-bottom:10px">{{ live }} studying right now</p>{% endif %}
-<div class="card list">{% for r in rows %}<a class="person" href="{% url 'person' r.u.pk %}"><span class="rank num">{% if r.rank == 1 %}🥇{% elif r.rank == 2 %}🥈{% elif r.rank == 3 %}🥉{% else %}{{ r.rank }}{% endif %}</span>{% avatar r.u 48 %}
+<div class="head"><h1>People</h1><form class="row" role="search"><input type="hidden" name="sort" value="{{ sort }}"><input name="q" value="{{ q }}" placeholder="Find a classmate" aria-label="Find a classmate"><button class="btn sm">Find</button></form></div>
+<section class="stack tight"><div class="head"><div><h2>Your people</h2><p class="mute small">Everyone in your study rooms. Weekly XP resets on Monday.</p></div>
+<div class="tabs"><a href="?sort=week" {% if sort != "streak" and sort != "today" %}aria-current="true"{% endif %}>This week</a><a href="?sort=streak" {% if sort == "streak" %}aria-current="true"{% endif %}>Streak</a><a href="?sort=today" {% if sort == "today" %}aria-current="true"{% endif %}>Today</a></div></div>
+<div id="people" data-refresh="30"><div class="card list">{% for r in rows %}<a class="person" href="{% url 'person' r.u.pk %}"><span class="rank num">{% if r.rank == 1 %}🥇{% elif r.rank == 2 %}🥈{% elif r.rank == 3 %}🥉{% else %}{{ r.rank }}{% endif %}</span>{% avatar r.u 48 %}
 <span class="grow"><b>{{ r.u.name }}</b>{% if r.u == request.user %} <span class="pill y">you</span>{% endif %}{% if r.u.studying_now %} <span class="pill live">studying</span>{% endif %}
 <span class="meta num"><span>🔥 {{ r.u.live_streak }}</span><span>⚡ {{ r.week_xp }} this week</span><span>{{ r.log.minutes|hm }} of {{ r.log.goal_minutes|hm }} today</span></span>
-<span class="bar y" style="display:block;margin-top:6px;height:10px"><i style="width:{{ r.log.percent }}%"></i></span></span></a>{% empty %}<p class="mute">Nobody by that name. Yet.</p>{% endfor %}</div></div>
+<span class="bar y" style="display:block;margin-top:6px;height:10px"><i style="width:{{ r.log.percent }}%"></i></span></span></a>{% empty %}<p class="mute">Nobody in your rooms by that name.</p>{% endfor %}</div></div>
+{% if alone %}<div class="empty"><p>First place out of one. Congratulations, I suppose.</p><a class="btn" href="{% url 'rooms' %}">Start a study room</a></div>{% endif %}</section>
+<section class="stack tight"><div><h2>Everyone else 🔒</h2><p class="mute small">Share a study room to see each other for free. Otherwise a peek costs 🪙 {{ price }} and lasts until midnight.</p></div>
+{% if page.object_list %}<div class="card list">{% for p in page %}<a class="person" href="{% url 'person' p.pk %}">{% avatar p 40 %}<b class="grow">{{ p.name }}</b><span class="pill">🔒 🪙 {{ price }}</span></a>{% endfor %}</div>
+{% if page.has_other_pages %}<div class="row between">{% if page.has_previous %}<a class="btn ghost sm" href="?q={{ q|urlencode }}&sort={{ sort|urlencode }}&page={{ page.previous_page_number }}">← Back</a>{% else %}<span></span>{% endif %}<span class="mute small">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>{% if page.has_next %}<a class="btn ghost sm" href="?q={{ q|urlencode }}&sort={{ sort|urlencode }}&page={{ page.next_page_number }}">More →</a>{% else %}<span></span>{% endif %}</div>{% endif %}
+{% else %}<div class="empty"><p>{% if q %}Nobody by that name. Yet.{% else %}No strangers here. Invite the rest of the class.{% endif %}</p></div>{% endif %}</section>
 </div>{% endblock %}

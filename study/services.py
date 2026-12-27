@@ -7,9 +7,9 @@ from django.db import transaction
 from django.db.models import Count, F, Sum
 from django.utils import timezone
 
-from accounts.models import Badge, User
+from accounts.models import Badge, Peek, User
 
-from . import game
+from . import game, remarks
 from .models import DayLog, MaterialProgress, Question
 
 
@@ -83,7 +83,7 @@ def _complete(u, log, now):
     u.best_streak = max(u.best_streak, u.streak)
     xp = game.XP_GOAL + min(u.streak, 30)
     _give(u, log, xp, game.COINS_GOAL)
-    ev = [{"type": "goal", "title": f"Day {u.streak}!", "text": f"Goal smashed. +{xp} XP, +{game.COINS_GOAL} coins."}]
+    ev = [{"type": "goal", "title": f"Day {u.streak}!", "text": f"{random.choice(remarks.GOAL)} +{xp} XP, +{game.COINS_GOAL} coins."}]
     if u.streak % game.SICK_NOTE_EVERY == 0 and u.sick_notes < game.MAX_SICK_NOTES:
         u.sick_notes += 1
         ev.append({"type": "gift", "title": "Free sick note 🩹", "text": f"{u.streak} days straight. One missed day is now covered."})
@@ -229,6 +229,32 @@ def buy(user, item):
 def share_room(a, b):
     from rooms.models import Room
     return a.pk != b.pk and Room.objects.filter(members=a).filter(members=b).exists()
+
+
+def visible_ids(viewer):
+    """Whose progress this student may see: their own, their rooms', and anyone they paid for today."""
+    from rooms.models import Room
+    mates = User.objects.filter(rooms__in=Room.objects.filter(members=viewer)).values_list("pk", flat=True)
+    paid = viewer.peeks.filter(date=timezone.localdate()).values_list("target", flat=True)
+    return {viewer.pk, *mates, *paid}
+
+
+def can_see(viewer, target):
+    return viewer.is_staff or target.pk in visible_ids(viewer)
+
+
+def buy_peek(viewer, target):
+    """Returns (allowed, paid)."""
+    with transaction.atomic():
+        u = User.objects.select_for_update().get(pk=viewer.pk)
+        if can_see(u, target):
+            return True, False
+        if u.coins < game.PEEK_PRICE:
+            return False, False
+        u.coins -= game.PEEK_PRICE
+        u.save(update_fields=["coins"])
+        Peek.objects.create(viewer=u, target=target, date=timezone.localdate())
+        return True, True
 
 
 def progress_rows(users):

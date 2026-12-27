@@ -169,7 +169,7 @@
     const box = $("result");
     box.hidden = false;
     box.querySelector("h1").textContent = added.length ? `${added.length} posted to ${where.shelf}` : "We already had those";
-    box.querySelector("p").textContent = added.length ? "The whole class owes you lunch." : "Someone beat you to it. Got anything else?";
+    box.querySelector("p").textContent = added.length ? where.say : "Someone beat you to it. Got anything else?";
     if (skipped.length && added.length) {
       const ul = box.querySelector("ul");
       ul.hidden = false;

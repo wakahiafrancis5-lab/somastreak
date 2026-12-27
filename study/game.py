@@ -1,6 +1,7 @@
 """Everything you might want to tune about the game lives here."""
 
 XP_PER_MINUTE = 1
+PEEK_PRICE = 100           # coins to see someone outside your rooms until midnight (a good day earns about 25)
 XP_GOAL = 20
 XP_UPLOAD = 15
 XP_QUIZ = 2

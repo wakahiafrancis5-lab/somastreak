@@ -1,5 +1,6 @@
 {% extends "base.html" %}{% load soma %}{% block title %}{{ p.name }} · {{ APP_NAME }}{% endblock %}
 {% block content %}<div class="stack">
+{% if paid %}<p class="pill y" style="justify-self:start">👀 Peek paid. The door shuts at midnight.</p>{% endif %}
 <section class="card row wrap">{% avatar p 96 %}<div class="grow"><h1>{{ p.name }}</h1><p class="mute">Level {{ p.level }} {{ p.level_title }}.</p>{% if p.studying_now %}<span class="pill live">studying now</span>{% endif %}</div>
 {% if can_nudge %}<form method="post" action="{% url 'nudge' p.pk %}">{% csrf_token %}<button class="btn">📣 Nudge</button></form>{% endif %}</section>
 <section class="card stack tight"><h2>Today</h2><p class="num">{{ row.log.minutes|hm }} of {{ row.log.goal_minutes|hm }}</p><div class="bar big y"><i style="width:{{ row.log.percent }}%"></i></div></section>
