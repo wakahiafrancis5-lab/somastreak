@@ -89,16 +89,25 @@
     addEventListener("online", check);
   }
 
-  // Live lists refresh themselves while you look at them.
-  $$("[data-refresh]").forEach((el) => {
-    setInterval(async () => {
-      if (document.hidden || el.contains(document.activeElement) || $("details[open]", el)) return;
-      try {
-        const r = await fetch(location.href, { headers: { "X-Refresh": "1" } });
-        if (!r.ok) return;
-        const fresh = new DOMParser().parseFromString(await r.text(), "text/html").getElementById(el.id);
-        if (fresh) el.innerHTML = fresh.innerHTML;
-      } catch {}
-    }, el.dataset.refresh * 1000);
-  });
+  // Lists marked data-refresh update in place when the server says something changed (see live.js).
+  let busy = false, again = false;
+  window.refreshLists = async () => {
+    const all = $$("[data-refresh]");
+    if (!all.length || document.hidden) return;
+    if (busy) { again = true; return; }
+    busy = true;
+    try {
+      const r = await fetch(location.href, { headers: { "X-Refresh": "1" } });
+      if (r.ok && !r.redirected) {
+        const doc = new DOMParser().parseFromString(await r.text(), "text/html");
+        for (const el of all) {
+          const fresh = doc.getElementById(el.id);
+          const inUse = (el.contains(document.activeElement) && document.activeElement.matches("input,select,button")) || $("details[open]", el);
+          if (fresh && !inUse && fresh.innerHTML !== el.innerHTML) el.innerHTML = fresh.innerHTML;
+        }
+      }
+    } catch {}
+    setTimeout(() => { busy = false; if (again) { again = false; window.refreshLists(); } }, 700);
+  };
+  setInterval(() => window.refreshLists(), 30000); // safety net, for a phone that died or a lost connection
 })();

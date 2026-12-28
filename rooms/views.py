@@ -1,6 +1,7 @@
 import random
 from datetime import timedelta
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, transaction
@@ -12,6 +13,8 @@ from django.utils.dateparse import parse_date
 from django.views.decorators.http import require_POST
 
 from accounts.models import User
+from live import notify
+from live.consumers import nudge_news
 from study import services as study
 from study.game import NUDGES, XP_QUIZ
 from study.models import Course, DayLog, Material, Question
@@ -81,6 +84,7 @@ def join_room(request, code):
         return redirect("room", r.pk)
     if request.method == "POST":
         r.members.add(request.user)
+        notify.room_changed(r)
         messages.success(request, f"Welcome to {r.name}. They can all see your progress now. No pressure.")
         return redirect("room", r.pk)
     return render(request, "rooms/join.html", {"r": r, "n": r.members.count()})
@@ -111,6 +115,8 @@ def leave(request, pk):
     elif r.owner_id == request.user.pk:
         r.owner = left
         r.save()
+    if left:
+        notify.room_changed(r)
     messages.success(request, "You left the room. They noticed.")
     return redirect("rooms")
 
@@ -124,6 +130,7 @@ def kick(request, pk, uid):
             messages.error(request, "They're in a live bet. Let it finish first.")
         else:
             r.members.remove(uid)
+            notify.room_changed(r)
             messages.success(request, "Removed.")
     return redirect("room", pk)
 
@@ -155,6 +162,8 @@ def new_challenge(request, pk):
         return redirect("room", pk)
     title = f"{course.code}: {material.title}" if material else f"{course.code} {course.title}"
     c = Challenge.objects.create(room=r, creator=request.user, title=title[:160], questions=ids, ends=timezone.now() + timedelta(hours=hours))
+    notify.room_changed(r)
+    notify.tell(r.members.exclude(pk=request.user.pk), title=f"⚔️ {request.user.first} challenged {r.name}", body=title[:120], url=f"/challenges/{c.pk}/")
     messages.success(request, "Challenge is live. Go first, before they accuse you of something.")
     return redirect("challenge", c.pk)
 
@@ -197,6 +206,7 @@ def challenge_answer(request, pk, qid):
         left = challenges.finish_if_done(c, entry)
     ev = study.record(request.user, "quiz_correct", XP_QUIZ) if ok else []
     if not left:
+        notify.room_changed(c.room)
         celebrate(request, ev)
         ev = []
     return JsonResponse({"ok": ok, "correct": q.correct, "why": q.why, "events": ev})
@@ -222,6 +232,9 @@ def new_pact(request, pk):
         form.instance.room, form.instance.creator = r, request.user
         p = form.save()
         PactMember.objects.create(pact=p, user=request.user)
+        notify.room_changed(r)
+        notify.tell(r.members.exclude(pk=request.user.pk), title=f"💰 {request.user.first} opened a bet in {r.name}",
+                    body=f"{settings.CURRENCY} {p.stake} each. Join before it starts.", url=f"/rooms/{r.pk}/")
         messages.success(request, "Bet is open. Friends must join before it starts.")
     else:
         flash_errors(request, form)
@@ -232,6 +245,7 @@ def new_pact(request, pk):
 @require_POST
 def pact_action(request, pk, action):
     p = get_object_or_404(Pact, pk=pk, room__members=request.user)
+    room = p.room
     if action == "join" and p.state == "open":
         if stop := needs_pin(request, f"/rooms/{p.room_id}/"):
             return stop
@@ -251,7 +265,8 @@ def pact_action(request, pk, action):
             entry.settled = True
             entry.save(update_fields=["settled"])
             messages.success(request, f"{entry.user.first} has paid. Honour restored.")
-    return redirect("room", p.room_id)
+    notify.room_changed(room)
+    return redirect("room", room.pk)
 
 
 @login_required
@@ -265,9 +280,13 @@ def nudge(request, uid):
         text = random.choice(NUDGES)
     try:
         with transaction.atomic():
-            Nudge.objects.create(sender=request.user, to=to, text=text, date=timezone.localdate())
+            n = Nudge.objects.create(sender=request.user, to=to, text=text, date=timezone.localdate())
         celebrate(request, study.record(request.user, "nudges_sent"))
-        messages.success(request, f"{to.first} has been poked.")
+        news = nudge_news(n)
+        news.pop("t")
+        phones = notify.tell([to], **news)
+        messages.success(request, f"{to.first} is looking at it right now." if to.online else f"Sent to {to.first}'s phone." if phones
+                         else f"{to.first} is offline without notifications on. They'll get it when they open the app.")
     except IntegrityError:
         messages.error(request, "One nudge a day each. This is motivation, not harassment.")
     room_id = request.POST.get("room", "")

@@ -12,4 +12,4 @@ COPY . .
 RUN DEBUG=0 SECRET_KEY=only-for-the-build python manage.py collectstatic --noinput \
     && useradd --create-home app && chown -R app /app
 USER app
-CMD ["sh", "-c", "python manage.py prepare_deploy && exec gunicorn config.wsgi --bind 0.0.0.0:${PORT:-8000} --workers 2 --threads 3 --timeout 120 --worker-tmp-dir /dev/shm --access-logfile -"]
+CMD ["sh", "-c", "python manage.py prepare_deploy && exec daphne -b 0.0.0.0 -p ${PORT:-8000} --ping-interval 20 --ping-timeout 30 config.asgi:application"]

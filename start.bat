@@ -5,6 +5,10 @@ cd /d "%~dp0"
 
 if not exist ".venv\Scripts\python.exe" goto nosetup
 
+rem After an update there may be new packages to install.
+".venv\Scripts\python.exe" -c "import django, daphne, channels, pywebpush, pypdf, fontTools, olefile" >nul 2>&1
+if errorlevel 1 ".venv\Scripts\python.exe" -m pip install --disable-pip-version-check -q -r requirements.txt
+if errorlevel 1 goto failed
 ".venv\Scripts\python.exe" manage.py migrate -v 0
 if errorlevel 1 goto failed
 

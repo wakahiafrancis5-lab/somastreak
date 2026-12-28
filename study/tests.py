@@ -1,4 +1,5 @@
 import io
+import json
 import shutil
 import struct
 import tempfile
@@ -744,3 +745,93 @@ class CheckpointTests(TestCase):
         self.assertGreaterEqual(User.objects.get(pk=self.v.pk).coins - coins[self.v.pk], 20)
         self.client.force_login(w)
         self.assertEqual(self.client.post(reverse("challenge_answer", args=[ch.pk, ch.questions[0]]), {"pick": "a"}).status_code, 409)
+
+
+class LiveTests(TransactionTestCase):
+    def setUp(self):
+        self.a, self.b, self.c = student("LA", "Ann One"), student("LB", "Ben Two"), student("LC", "Out Sider")
+        self.room = Room.objects.create(name="R", owner=self.a)
+        self.room.members.set([self.a, self.b])
+        self.client.force_login(self.a)
+
+    def listen(self, user, act, expect=1):
+        """Open a socket as user, do something, return what arrives."""
+        from asgiref.sync import async_to_sync, sync_to_async
+        from channels.testing import WebsocketCommunicator
+
+        from live.consumers import LiveConsumer
+
+        async def go():
+            ws = WebsocketCommunicator(LiveConsumer.as_asgi(), "/ws/")
+            ws.scope["user"] = user
+            self.assertTrue((await ws.connect())[0])
+            await sync_to_async(act)()
+            got = [await ws.receive_json_from(3) for _ in range(expect)]
+            quiet = await ws.receive_nothing(0.1)
+            await ws.disconnect()
+            return got, quiet
+        return async_to_sync(go)()
+
+    def nudge(self):
+        return self.client.post(reverse("nudge", args=[self.b.pk]), {"text": "x"})
+
+    def test_nudge_arrives_at_once(self):
+        got, _ = self.listen(self.b, self.nudge)
+        self.assertEqual((got[0]["t"], got[0]["title"]), ("note", "Ann nudged you"))
+        self.client.force_login(self.a)
+        self.client.post(reverse("nudge_seen", args=[got[0]["nudge"]]))
+        self.assertFalse(self.b.nudges_in.get().seen)  # only the receiver can mark it
+        self.client.force_login(self.b)
+        self.client.post(reverse("nudge_seen", args=[got[0]["nudge"]]))
+        self.assertTrue(self.b.nudges_in.get().seen)
+
+    def test_missed_nudge_waits_for_them(self):
+        self.nudge()
+        got, _ = self.listen(self.b, lambda: None)
+        self.assertEqual(got[0]["title"], "Ann nudged you")
+
+    def test_status_change_reaches_roommates_only(self):
+        ping = lambda **d: lambda: self.client.post(reverse("ping"), {"tab": "t", **d})  # noqa: E731
+        self.assertEqual(self.listen(self.b, ping())[0], [{"t": "refresh"}])
+        self.assertTrue(self.listen(self.b, ping(), 0)[1])  # still online: nothing to say
+        self.assertTrue(self.listen(self.c, ping(away="1"), 0)[1])
+        User.objects.filter(pk=self.a.pk).update(here_until=NOW() + timedelta(seconds=30), here_tab="t")
+        self.assertEqual(self.listen(self.b, ping(away="1"))[0], [{"t": "refresh"}])
+
+    def test_strangers_cannot_connect(self):
+        from asgiref.sync import async_to_sync
+        from channels.testing import WebsocketCommunicator
+        from django.contrib.auth.models import AnonymousUser
+
+        from live.consumers import LiveConsumer
+
+        async def go():
+            ws = WebsocketCommunicator(LiveConsumer.as_asgi(), "/ws/")
+            ws.scope["user"] = AnonymousUser()
+            return (await ws.connect())[0]
+        self.assertFalse(async_to_sync(go)())
+
+    def device(self, user, end="https://fcm.googleapis.com/x"):
+        self.client.force_login(user)
+        return self.client.post(reverse("push_on"), {"device": json.dumps({"endpoint": end, "keys": {"p256dh": "p", "auth": "a"}})})
+
+    def test_phone_gets_it_only_when_the_app_is_closed(self):
+        self.assertEqual(self.device(self.b).status_code, 204)
+        self.client.force_login(self.a)
+        with patch("live.notify._beside") as t:
+            self.nudge()
+            self.assertEqual(t.call_count, 1)
+            self.b.nudges_in.all().delete()
+            User.objects.filter(pk=self.b.pk).update(here_until=NOW() + timedelta(seconds=30))
+            self.nudge()
+            self.assertEqual(t.call_count, 1)
+
+    def test_only_real_push_services(self):
+        for bad in ("http://fcm.googleapis.com/x", "https://evil.example/x", "https://fcm.googleapis.com.evil.example/x",
+                    "https://fcm.googleapis.com@127.0.0.1/x", "https://127.0.0.1/", "https://fcm.googleapis.com:8080/x"):
+            self.assertEqual(self.device(self.b, bad).status_code, 400, bad)
+        self.device(self.b)
+        self.device(self.a)  # same phone, somebody else logs in
+        self.assertEqual((self.b.devices.count(), self.a.devices.count()), (0, 1))
+        self.client.post(reverse("push_off"), {"endpoint": "https://fcm.googleapis.com/x"})
+        self.assertEqual(self.a.devices.count(), 0)

@@ -42,7 +42,7 @@ ADMIN_PASSWORD=
    Make a `SECRET_KEY` with: `python -c "import secrets; print(secrets.token_urlsafe(50))"`
 
 3. **Settings > Networking > Generate Domain**. That's the link you share.
-4. **Settings > Deploy > Healthcheck Path**: `/healthz`. Keep replicas at 1.
+4. **Settings > Deploy > Healthcheck Path**: `/healthz`. Keep replicas at 1: live updates travel inside one server. If you ever need more, add a Redis service in Railway and set `REDIS_URL`.
 5. Deploy. The log should say `File storage works`, `PowerPoint and Word converter: ready`, `Formula drawing: ready` and `Admin created`.
 6. Log in at `/admin/`, then delete `ADMIN_PASSWORD` from the variables.
 
@@ -61,6 +61,10 @@ Without the key everything else works. The Ask button hides, and checkpoints and
 - The free limit is shared by the whole class and resets at midnight Pacific time (10 or 11am in Kenya). See yours at https://aistudio.google.com/rate-limit.
 - If Google retires a model, set `GEMINI_MODELS=new-model-name`. No code change needed.
 - On the free tier, Google may use what is sent (the page and the question) to improve its products, and people may review it. The app sends no names or reg numbers. Google's terms also require users to be 18 or older.
+
+## Live updates and app sleeping
+
+Web sockets need no setup on Railway. Open pages keep a connection, so on Railway Free the app sleeps less often and uses more of the monthly credit.
 
 ## If it fails, read the deploy log
 

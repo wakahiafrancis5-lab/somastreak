@@ -11,4 +11,5 @@ urlpatterns = [
     path("", include("accounts.urls")),
     path("", include("study.urls")),
     path("", include("rooms.urls")),
+    path("", include("live.urls")),
 ]

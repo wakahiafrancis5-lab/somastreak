@@ -11,7 +11,7 @@ from django.db import connection
 
 log = logging.getLogger(__name__)
 URL = "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent"
-_slots = threading.Semaphore(2)  # per server process, so slow answers can't take over the whole site
+_slots = threading.Semaphore(4)  # at once, so slow answers can't take over the whole site
 
 
 class AIError(Exception):

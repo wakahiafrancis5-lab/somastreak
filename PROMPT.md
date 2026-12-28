@@ -22,6 +22,8 @@ Build a complete, runnable Django project called **SomaStreak**: a fun study sit
 
 **Rooms.** Create a room and invite friends by link, code or WhatsApp. Show live progress, the last 7 days, and a monthly report with a day-by-day grid.
 
+**Live.** Use web sockets (Django Channels) so status, progress, nudges, challenges and bets appear at once on every open page. When the app is closed, send a phone notification.
+
 **Bets.** Members opt in before the start date to a stake, a minimum number of minutes a day and a length. Whoever misses a day owes the stake, split among survivors. Today is never judged until it is over. The app only keeps score and never handles money. The person who owes cannot mark it paid.
 
 **More features.** XP with funny level titles, coins, three daily quests, sick notes that save a streak (not in bets), badges, exam countdown, course quizzes written by students, one funny preset nudge per friend per day, a shop for mascot outfits, a study heatmap. Light mode by default for everyone, with a button on every page to switch to dark. On phones the study timer is always visible in the reader.

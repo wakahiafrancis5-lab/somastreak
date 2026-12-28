@@ -1,4 +1,4 @@
 -r requirements.txt
-gunicorn>=22
-psycopg[binary]>=3.2
+psycopg[binary,pool]>=3.2
+channels-redis>=4.2
 django-storages[s3]>=1.14.5

@@ -4,18 +4,21 @@ import random
 from datetime import timedelta
 from pathlib import Path
 
+from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.handlers.asgi import ASGIRequest
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Count, Max, Q
-from django.http import FileResponse, Http404, HttpResponseBadRequest, JsonResponse
+from django.http import FileResponse, Http404, HttpResponseBadRequest, JsonResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from live import notify
 from rooms.models import Challenge, Room
 
 from . import ai, checkpoints, game, pages, services
@@ -289,13 +292,27 @@ def read(request, pk):
         "beat": settings.BEAT_SECONDS, "idle": settings.IDLE_SECONDS, "every": settings.CHECK_EVERY})
 
 
+async def _pieces(data):
+    read, close = sync_to_async(data.read, thread_sensitive=False), sync_to_async(data.close, thread_sensitive=False)
+    try:
+        while chunk := await read(256 * 1024):
+            yield chunk
+    finally:
+        await close()
+
+
 @login_required
 def material_file(request, pk):
     f = get_object_or_404(MaterialFile, pk=pk, material__in=Material.objects.visible_to(request.user))
     try:
-        r = FileResponse(f.file.open("rb"), content_type=f.mime)
+        data = f.file.open("rb")
     except FileNotFoundError:
         raise Http404
+    if isinstance(request, ASGIRequest):
+        r = StreamingHttpResponse(_pieces(data), content_type=f.mime)
+        r["Content-Length"] = data.size
+    else:
+        r = FileResponse(data, content_type=f.mime)
     r["Cache-Control"] = "private, max-age=2592000, immutable"  # files never change, so save data and egress
     return r
 
@@ -345,8 +362,12 @@ def material_action(request, pk, action):
 @require_POST
 def beat(request):
     mid = int_or(request.POST.get("material"))
+    was = services.today_log(request.user)
+    before = (was.seconds // 60, request.user.studying_now)
     out = services.beat(request.user, material=mid, start=request.POST.get("start") == "1", stop=request.POST.get("stop") == "1")
     gained = out.pop("gained")
+    if (out["seconds"] // 60, request.POST.get("stop") != "1") != before:
+        notify.person_changed(request.user)  # started, stopped, or a minute further
     if mid:
         try:
             seen = json.loads(request.POST.get("seen") or "{}")

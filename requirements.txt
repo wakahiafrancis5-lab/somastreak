@@ -4,3 +4,6 @@ dj-database-url>=2.2
 fonttools>=4.50
 olefile>=0.47
 pypdf>=5
+channels>=4.2
+daphne>=4.1
+pywebpush>=2

@@ -13,6 +13,7 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
+from live import notify
 from study import services
 from study.game import BADGES, PEEK_PRICE, SHOP
 from study.models import Course
@@ -219,11 +220,14 @@ def ping(request):
     A page can only end its own presence, so closing one tab doesn't hide someone who has another one open.
     """
     now, tab = timezone.now(), request.POST.get("tab", "")[:20]
-    me = User.objects.filter(pk=request.user.pk)
+    me, was = User.objects.filter(pk=request.user.pk), request.user.online
     if request.POST.get("away") == "1":
-        me.filter(here_tab=tab).update(here_until=None, last_seen_at=now)
+        changed = me.filter(here_tab=tab).update(here_until=None, last_seen_at=now) and was
     else:
+        changed = not was
         me.update(here_until=now + timedelta(seconds=HERE_SECONDS), here_tab=tab, last_seen_at=now)
+    if changed:
+        notify.person_changed(request.user)
     return HttpResponse(status=204)
 
 

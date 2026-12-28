@@ -41,11 +41,13 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "whitenoise.runserver_nostatic",
+    "daphne",
     "django.contrib.staticfiles",
     "django.contrib.humanize",
     "accounts",
     "study",
     "rooms",
+    "live",
 ]
 MIDDLEWARE = [
     "config.health.HealthMiddleware",
@@ -61,7 +63,14 @@ MIDDLEWARE = [
     "accounts.middleware.OnboardingMiddleware",
 ]
 ROOT_URLCONF = "config.urls"
-WSGI_APPLICATION = "config.wsgi.application"
+ASGI_APPLICATION = "config.asgi.application"
+# Live updates travel inside one server process. To run several replicas, add Redis and set REDIS_URL.
+REDIS_URL = os.environ.get("REDIS_URL", "")
+CHANNEL_LAYERS = {
+    "default": {"BACKEND": "channels_redis.core.RedisChannelLayer", "CONFIG": {"hosts": [REDIS_URL]}}
+    if REDIS_URL
+    else {"BACKEND": "channels.layers.InMemoryChannelLayer"}
+}
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
@@ -80,10 +89,15 @@ TEMPLATES = [
 DATABASES = {
     "default": dj_database_url.parse(
         os.environ.get("DATABASE_URL") or f"sqlite:///{(BASE_DIR / 'db.sqlite3').as_posix()}",
-        conn_max_age=60,
+        conn_max_age=0,
         conn_health_checks=True,
     )
 }
+if DATABASES["default"]["ENGINE"].endswith("postgresql"):
+    # Shares a few open connections between requests. Supabase's free plan allows 15 in all.
+    DATABASES["default"].setdefault("OPTIONS", {})["pool"] = {"min_size": 1, "max_size": 7, "timeout": 20, "max_idle": 120}
+else:
+    DATABASES["default"].setdefault("OPTIONS", {})["timeout"] = 20
 if ".supabase.co" in (DATABASES["default"].get("HOST") or ""):
     DATABASES["default"].setdefault("OPTIONS", {}).setdefault("sslmode", "require")
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"

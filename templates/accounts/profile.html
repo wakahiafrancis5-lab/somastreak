@@ -12,6 +12,7 @@
 <p class="small mute">{% if u.pin %}You need it to log in. If you forget it, an admin can reset it.{% else %}Right now anyone who knows your name and reg number can log in as you. A PIN stops that.{% endif %}</p>
 {% if u.pin %}<div><label for="cp">Current PIN</label><input id="cp" name="current" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password" required></div>{% endif %}
 <div><label for="np">New PIN (4 to 6 digits)</label><input id="np" name="new" type="password" inputmode="numeric" pattern="\d{4,6}" maxlength="6" autocomplete="new-password" required></div><button class="btn sm">Save PIN</button></form>
-<div class="card row wrap"><button class="btn ghost sm" data-theme-toggle>Light / dark</button><form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="btn ghost sm">Log out</button></form></div></div></div>
+<div class="card stack tight" data-push hidden><h2>Phone notifications</h2><p class="small mute" data-push-text></p><button class="btn sm" type="button" data-push-btn></button></div>
+<div class="card row wrap"><button class="btn ghost sm" data-theme-toggle>Light / dark</button><form method="post" action="{% url 'logout' %}" data-logout>{% csrf_token %}<button class="btn ghost sm">Log out</button></form></div></div></div>
 <section class="stack tight"><h2>Badges</h2><div class="badges">{% for b in badges %}<div class="badge {% if not b.have %}no{% endif %}"><span>{{ b.icon }}</span><b>{{ b.name }}</b>{{ b.how }}</div>{% endfor %}</div></section>
 </div>{% endwith %}{% endblock %}
