@@ -158,7 +158,13 @@ def library(request):
     return render(request, "study/library.html", ctx)
 
 
-def _file_away(user, course, d, titles, kinds, join):
+@login_required
+def my_posts(request):
+    mats = request.user.materials.with_counts().order_by("-created")
+    return render(request, "study/my_posts.html", {"page": Paginator(mats, 40).get_page(request.GET.get("page"))})
+
+
+def _file_away(user, course, d, titles, kinds, join, replace=False):
     """Turn uploaded files into materials. Returns titles in three lists: added, already there, refreshed."""
     groups, photos = [], None
     for i, f in enumerate(d["files"]):
@@ -198,6 +204,20 @@ def _file_away(user, course, d, titles, kinds, join):
         # Fingerprints are of the original file, so the same slides posted twice are caught before converting.
         ready = [(to_pdf(f, f.sniffed), "application/pdf", f.sha, VERSION) if f.sniffed in OFFICE else (f, f.sniffed, f.sha, 0)
                  for f in g["files"]]
+        if replace and len(ready) == 1:
+            # A better copy of something this student posted before: same shelf, same title, one file each.
+            mine = course.materials.filter(uploader=user, title__iexact=g["title"][:140]).annotate(n=Count("files")).filter(n=1)
+            old = mine.first() if mine.count() == 1 else None
+            if old:
+                f, mime, sha, version = ready[0]
+                before = old.files.get()
+                with transaction.atomic():
+                    MaterialFile.objects.create(material=old, file=f, mime=mime, sha=sha, converter=version)
+                    stale = before.file.name
+                    before.delete()
+                before.file.storage.delete(stale)
+                updated.append(old.title)
+                continue
         with transaction.atomic():
             m = Material.objects.create(course=course, title=g["title"][:140], kind=g["kind"], uploader=user)
             for i, (f, mime, sha, version) in enumerate(ready):
@@ -218,7 +238,7 @@ def upload(request):
         course, new = Course.shelf(d["code"], d["course_title"], u)
         try:
             added, skipped, updated = _file_away(u, course, d, request.POST.getlist("titles"), request.POST.getlist("kinds"),
-                                        request.POST.get("join") == "1")
+                                        request.POST.get("join") == "1", request.POST.get("replace") == "1")
         except Exception as e:
             if new and not course.materials.exists():
                 course.delete()  # don't leave an empty shelf behind
@@ -308,7 +328,9 @@ def material_action(request, pk, action):
         for f in m.files.all():
             f.file.delete(save=False)
         m.delete()
-        messages.success(request, "Deleted.")
+        messages.success(request, "Deleted. You can post it again any time.")
+        if request.POST.get("back") == "mine":
+            return redirect("my_posts")
         return redirect("unit", course)
     return redirect("read", pk)
 

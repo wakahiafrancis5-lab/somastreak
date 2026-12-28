@@ -11,6 +11,7 @@ urlpatterns = [
     path("units/<int:pk>/quiz/add/", views.add_question, name="add_question"),
     path("quiz/<int:pk>/answer/", views.answer, name="answer"),
     path("library/", views.library, name="library"),
+    path("library/mine/", views.my_posts, name="my_posts"),
     path("library/new/", views.upload, name="upload"),
     path("read/<int:pk>/", views.read, name="read"),
     path("read/<int:pk>/<slug:action>/", views.material_action, name="material_action"),

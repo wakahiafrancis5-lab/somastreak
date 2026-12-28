@@ -374,6 +374,32 @@ class SiteTests(TestCase):
             self.assertEqual(len(set(heard[:len(lines)])), len(lines), bucket)
             self.assertTrue(all(a != b for a, b in zip(heard, heard[1:])), bucket)
 
+    def test_replace_my_older_post(self):
+        pdf = lambda b: SimpleUploadedFile("diffusion.pdf", b"%PDF-1.4 " + b)  # noqa: E731
+        self.post(pdf(b"x"), json=True, replace="1")  # the friend has that title, but it isn't mine to replace
+        self.assertEqual(self.c.materials.count(), 2)
+        mine = self.u.materials.get()
+        old = mine.files.get()
+        self.assertEqual(self.post(pdf(b"better"), json=True, replace="1").json()["updated"], ["diffusion"])
+        self.assertNotEqual(mine.files.get().pk, old.pk)
+        self.assertFalse(old.file.storage.exists(old.file.name))
+        self.post(pdf(b"third"), json=True)  # without the tick, nothing is replaced
+        self.assertEqual(self.u.materials.count(), 2)
+
+    def test_only_the_poster_can_delete(self):
+        url = reverse("material_action", args=[self.m.pk, "delete"])
+        self.assertNotContains(self.client.get(reverse("my_posts")), "Diffusion")
+        self.client.post(url)
+        self.assertTrue(Material.objects.filter(pk=self.m.pk).exists())
+        self.client.force_login(self.friend)
+        self.assertContains(self.client.get(reverse("my_posts")), "Diffusion")
+        f = self.m.files.get().file
+        self.assertRedirects(self.client.post(url, {"back": "mine"}), reverse("my_posts"))
+        self.assertFalse(Material.objects.filter(pk=self.m.pk).exists())
+        self.assertFalse(f.storage.exists(f.name))
+        r = self.post(SimpleUploadedFile("a.pdf", b"%PDF-1.4 a"), json=True).json()  # the same file is welcome again
+        self.assertEqual(r["added"], ["a"])
+
     def test_three_reports_hide(self):
         m = Material.objects.first()
         for i in range(3):

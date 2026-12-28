@@ -12,7 +12,7 @@
   <p class="small mute">Shared by {{ m.uploader.first|default:"someone" }} for {{ m.course.code }}.</p>
   <div class="row wrap">
     <form method="post" action="{% url 'material_action' m.pk 'thanks' %}">{% csrf_token %}<button class="btn ghost sm">{% if thanked %}❤️ Thanked{% else %}🤍 Say thanks{% endif %} ({{ m.n_thanks }})</button></form>
-    {% if m.uploader_id == request.user.pk or request.user.is_staff %}<form method="post" action="{% url 'material_action' m.pk 'delete' %}" data-confirm="Delete this for everyone?">{% csrf_token %}<button class="link">Delete</button></form>
+    {% if m.uploader_id == request.user.pk or request.user.is_staff %}<form method="post" action="{% url 'material_action' m.pk 'delete' %}" data-confirm="Delete this for everyone? It can't be undone.">{% csrf_token %}<button class="btn ghost sm">🗑️ Delete</button></form>
     {% else %}<form method="post" action="{% url 'material_action' m.pk 'report' %}" data-confirm="Report this as wrong, stolen or leaked?">{% csrf_token %}<button class="link">Report a problem</button></form>{% endif %}</div>
 </div>
 {% include "study/timer.html" with material=m.pk %}

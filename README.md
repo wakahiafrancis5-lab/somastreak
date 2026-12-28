@@ -8,6 +8,8 @@ You need Python 3.10 or newer.
 
 **Windows:** double-click `setup.bat` once, then `start.bat` every time you want to open it.
 
+**Many slides with formulas?** Put `convert-slides.bat` in the folder with them and double-click it. PowerPoint turns them all into PDFs, which look exactly right. Post those with "Replace my older posts" ticked.
+
 **Mac, Linux, or by hand:**
 
 ```bash

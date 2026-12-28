@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% load soma %}{% block title %}Me · {{ APP_NAME }}{% endblock %}
 {% block content %}{% with u=request.user %}<div class="stack">
-<section class="card row wrap">{% avatar u 96 %}<div class="grow"><h1>{{ u.name }}</h1><p class="mute">Level {{ u.level }} {{ u.level_title }}. {{ u.xp_to_next }} XP to the next one.</p><div class="bar y" style="margin-top:8px"><i style="width:{{ u.level_percent }}%"></i></div></div><a class="btn" href="{% url 'shop' %}">🛍️ Shop</a></section>
+<section class="card row wrap">{% avatar u 96 %}<div class="grow"><h1>{{ u.name }}</h1><p class="mute">Level {{ u.level }} {{ u.level_title }}. {{ u.xp_to_next }} XP to the next one.</p><div class="bar y" style="margin-top:8px"><i style="width:{{ u.level_percent }}%"></i></div></div><div class="row wrap"><a class="btn ghost" href="{% url 'my_posts' %}">📤 My posts</a><a class="btn" href="{% url 'shop' %}">🛍️ Shop</a></div></section>
 {% include "accounts/numbers.html" %}
 <section class="card stack tight"><h2>Study days</h2>{% include "partials/heat.html" %}</section>
 <div class="cols"><form method="post" class="card stack">{% csrf_token %}<h2>Settings</h2>

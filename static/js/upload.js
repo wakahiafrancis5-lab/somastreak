@@ -90,6 +90,7 @@
     refresh();
   });
   join.addEventListener("change", refresh);
+  $("rep").addEventListener("change", () => ($("repmark").textContent = $("rep").checked ? "✅" : "⬜"));
 
   async function shrink(file) {
     try {
@@ -110,7 +111,9 @@
       f.set("csrfmiddlewaretoken", window.csrf);
       f.set("code", code.value);
       f.set("course_title", title.value);
+      const t = group[0].name.value.trim().toLowerCase();
       if (group.length > 1) f.set("join", "1");
+      else if ($("rep").checked && !replaced.has(t)) f.set("replace", "1");
       for (const i of group) {
         f.append("files", i.photo ? await shrink(i.file) : i.file);
         f.append("titles", i.name.value);
@@ -129,6 +132,7 @@
     });
   }
 
+  const replaced = new Set(); // two files with one title in the same post must not replace each other
   const added = [], skipped = [], updated = [];
   let where;
   form.addEventListener("submit", async (ev) => {
@@ -161,7 +165,7 @@
       }
       g[0].note.textContent = d.error || (d.added.length ? "Posted ✅" : d.updated.length ? "Refreshed with a clearer copy ✅" : "Already on the shelf, skipped");
       if (d.error) bad++;
-      else { added.push(...d.added); skipped.push(...d.skipped); updated.push(...d.updated); where = d; }
+      else { g.forEach((i) => replaced.add(i.name.value.trim().toLowerCase())); added.push(...d.added); skipped.push(...d.skipped); updated.push(...d.updated); where = d; }
     }
     busy = go.disabled = false;
     if (bad) { refresh(); return fail(`${bad} didn't go through. The rest are posted. Fix or remove the red ones, then tap Post again.`); }

@@ -8,10 +8,11 @@
 {% for e in form.files.errors %}<p class="err">{{ e }}</p>{% endfor %}
 <div id="files" class="stack tight"></div>
 <label class="opt" id="joinbox" hidden><input type="checkbox" name="join" value="1" id="join" checked><span class="grow">My photos are pages of one document<br><span class="small mute">Leave this on for a past paper you photographed page by page.</span></span><span id="joinmark">✅</span></label>
+<label class="opt" id="repbox"><input type="checkbox" name="replace" value="1" id="rep"><span class="grow">Replace my older posts with the same title<br><span class="small mute">For posting a better copy. Thanks and everyone's reading place are kept.</span></span><span id="repmark">⬜</span></label>
 <p class="err" id="uperr" role="alert" hidden></p>
 <button class="btn" id="go">Post</button>
 <p class="small mute">PowerPoint and Word files are turned into PDFs for you. Animations and videos inside them don't survive. Only post what you're allowed to share, and no leaked exams: three reports and it disappears.</p>
 <template id="kinds">{% for v,l in kinds %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</template></form>
-<div class="card stack" id="result" hidden style="max-width:680px"><h1></h1><p></p><ul class="small mute" hidden></ul><div class="row wrap"><a class="btn" id="shelf">See the shelf</a><a class="btn ghost" href="{% url 'upload' %}">Post more</a></div></div>
+<div class="card stack" id="result" hidden style="max-width:680px"><h1></h1><p></p><ul class="small mute" hidden></ul><div class="row wrap"><a class="btn" id="shelf">See the shelf</a><a class="btn ghost" href="{% url 'upload' %}">Post more</a><a class="btn ghost" href="{% url 'my_posts' %}">My posts</a></div></div>
 {{ codes|json_script:"known" }}{% endblock %}
 {% block scripts %}<script src="{% static 'js/upload.js' %}"></script>{% endblock %}
