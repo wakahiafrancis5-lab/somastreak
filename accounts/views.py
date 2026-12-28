@@ -208,9 +208,22 @@ def shop(request):
     })
 
 
+HERE_SECONDS = 50  # the app pings every 20 seconds, so this survives one lost ping
+
+
 @login_required
+@require_POST
 def ping(request):
-    """Keeps "online" true while the app is on screen. PresenceMiddleware does the work."""
+    """
+    Sent every few seconds while the app is on screen, and once with away=1 when it's hidden or closed.
+    A page can only end its own presence, so closing one tab doesn't hide someone who has another one open.
+    """
+    now, tab = timezone.now(), request.POST.get("tab", "")[:20]
+    me = User.objects.filter(pk=request.user.pk)
+    if request.POST.get("away") == "1":
+        me.filter(here_tab=tab).update(here_until=None, last_seen_at=now)
+    else:
+        me.update(here_until=now + timedelta(seconds=HERE_SECONDS), here_tab=tab, last_seen_at=now)
     return HttpResponse(status=204)
 
 

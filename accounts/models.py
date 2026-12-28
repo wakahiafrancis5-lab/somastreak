@@ -48,6 +48,8 @@ class User(AbstractUser):
     last_beat_at = models.DateTimeField(null=True, blank=True)
 
     last_seen_at = models.DateTimeField(null=True, blank=True)
+    here_until = models.DateTimeField(null=True, blank=True, editable=False)
+    here_tab = models.CharField(max_length=20, blank=True, editable=False)  # the open page that said "I'm here" last
 
     color = models.CharField(max_length=7, default=COLORS[0])
     hat = models.CharField(max_length=20, default="cap", blank=True)
@@ -74,12 +76,15 @@ class User(AbstractUser):
 
     @property
     def studying_now(self):
-        return bool(self.last_beat_at and timezone.now() - self.last_beat_at < timedelta(seconds=60))
+        return bool(self.last_beat_at and timezone.now() - self.last_beat_at < timedelta(seconds=45))
 
     @property
     def online(self):
-        """The app pings every minute while it's on screen, so two quiet minutes mean they left."""
-        return bool(self.last_seen_at and timezone.now() - self.last_seen_at < timedelta(seconds=130))
+        """
+        True only while the app is on their screen. Leaving or switching away ends it at once (see accounts.views.ping).
+        here_until covers a dead battery or lost internet, when the phone can't say goodbye.
+        """
+        return bool(self.here_until and self.here_until > timezone.now())
 
     @property
     def last_seen(self):
@@ -88,8 +93,10 @@ class User(AbstractUser):
         ago = timezone.now() - self.last_seen_at
         t, today = timezone.localtime(self.last_seen_at), timezone.localdate()
         minutes = int(ago.total_seconds() // 60)
+        if minutes < 1:
+            return "last seen just now"
         if minutes < 60:
-            return f"last seen {max(1, minutes)} min ago"
+            return f"last seen {minutes} min ago"
         if t.date() == today:
             return f"last seen today at {t:%H:%M}"
         if t.date() == today - timedelta(days=1):

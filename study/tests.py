@@ -368,9 +368,10 @@ class SiteTests(TestCase):
     def test_online_and_last_seen_only_for_roommates(self):
         seen = lambda u, **ago: User.objects.filter(pk=u.pk).update(last_seen_at=NOW() - timedelta(**ago))  # noqa: E731
         room, people = reverse("room", args=[self.room.pk]), reverse("people")
-        seen(self.friend, seconds=20)
+        User.objects.filter(pk=self.friend.pk).update(here_until=NOW() + timedelta(seconds=40))
         for url in (room, people, reverse("person", args=[self.friend.pk])):
             self.assertContains(self.client.get(url), ">online<")
+        User.objects.filter(pk=self.friend.pk).update(here_until=None)
         seen(self.friend, minutes=12)
         for url in (room, people, reverse("person", args=[self.friend.pk])):
             self.assertContains(self.client.get(url), "last seen 12 min ago")
@@ -381,11 +382,22 @@ class SiteTests(TestCase):
         for url in (people, reverse("person", args=[self.stranger.pk])):
             self.assertNotContains(self.client.get(url), "7 min ago")
 
-    def test_being_here_is_noticed(self):
-        User.objects.filter(pk=self.u.pk).update(last_seen_at=NOW() - timedelta(days=9))
-        self.assertIn("last seen", User.objects.get(pk=self.u.pk).last_seen)
-        self.assertEqual(self.client.get(reverse("ping")).status_code, 204)
-        self.assertTrue(User.objects.get(pk=self.u.pk).online)
+    def test_online_only_while_the_app_is_on_screen(self):
+        me = lambda: User.objects.get(pk=self.u.pk)  # noqa: E731
+        ping = lambda **d: self.client.post(reverse("ping"), d)  # noqa: E731
+        self.client.get(reverse("home"))
+        self.assertFalse(me().online)  # loading data is not the same as having it on screen
+        self.assertEqual(ping(tab="phone").status_code, 204)
+        self.assertTrue(me().online)
+        ping(tab="phone", away="1")
+        self.assertFalse(me().online)
+        self.assertEqual(me().last_seen, "last seen just now")
+        ping(tab="old")
+        ping(tab="new")
+        ping(tab="old", away="1")  # a late goodbye from the page before
+        self.assertTrue(me().online)
+        User.objects.filter(pk=self.u.pk).update(here_until=NOW() - timedelta(seconds=1))  # battery died
+        self.assertFalse(me().online)
 
     def test_lines_do_not_repeat(self):
         words = dict.fromkeys("name left goal streak day gone unit days them price short a b ran score total".split(), "x")

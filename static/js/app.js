@@ -69,12 +69,24 @@
   });
   $$("[data-end]").forEach((e) => (e.scrollLeft = e.scrollWidth));
 
-  // Tell the room you're here, but only while the app is really on screen.
+  // Online means the app is on this screen right now. Say so while it is, and say goodbye the moment it isn't.
   const ping = document.body.dataset.ping;
   if (ping) {
-    const here = () => document.hidden || fetch(ping).catch(() => {});
-    setInterval(here, 60000);
-    document.addEventListener("visibilitychange", here);
+    const tab = Math.random().toString(36).slice(2, 14);
+    const note = (away) => {
+      const f = new FormData();
+      f.set("csrfmiddlewaretoken", window.csrf);
+      f.set("tab", tab);
+      if (away) f.set("away", "1");
+      navigator.sendBeacon(ping, f); // still gets through while the page is closing
+    };
+    const check = () => note(document.hidden);
+    if (!document.hidden) note();
+    setInterval(() => document.hidden || note(), 20000);
+    document.addEventListener("visibilitychange", check);
+    addEventListener("pagehide", () => note(true));
+    addEventListener("pageshow", (e) => e.persisted && check());
+    addEventListener("online", check);
   }
 
   // Live lists refresh themselves while you look at them.
