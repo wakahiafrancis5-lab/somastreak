@@ -3,6 +3,7 @@ import base64
 import io
 import logging
 import os
+import re
 import shutil
 import tempfile
 from pathlib import Path
@@ -53,6 +54,27 @@ def page_map(material):
             f.save(update_fields=["pages"])
         out += [(f, n) for n in range(f.pages)]
     return out
+
+
+def mentioned(question, total, current):
+    """Pages a question talks about: "page 12", "pages 3-5", "pg. 4 and 6". At most 3, without the open one."""
+    found = []
+    for m in re.finditer(r"\b(?:pages?|pgs?|pp?)\b\.?\s*((?:\d{1,4}(?:\s*(?:-|–|,|to|and|&)\s*)?)+)", question, re.I):
+        for a, b in re.findall(r"(\d{1,4})(?:\s*(?:-|–|to)\s*(\d{1,4}))?", m[1]):
+            a, b = int(a), int(b or a)
+            found += range(a, min(b, a + 2) + 1)
+    return [n for n in dict.fromkeys(found) if 1 <= n <= total and n != current][:3]
+
+
+def first_words(material, limit=1100):
+    """How a document starts. Empty for photos and scans, which have no text inside."""
+    out = ""
+    for f, n in page_map(material)[:4]:
+        if f.mime == "application/pdf":
+            out += " " + (_reader(_local(f)).pages[n].extract_text() or "")
+        if len(out) > limit * 1.5:
+            break
+    return " ".join(out.replace("\x00", "").split())[:limit]
 
 
 def blocks(total):

@@ -20,7 +20,7 @@ from django.utils import timezone
 from accounts.models import User
 from rooms.models import Challenge, Pact, PactMember, Room
 from rooms.services import month_report, scoreboard
-from study import ai, checkpoints, pages, services
+from study import ai, arrange, checkpoints, pages, services
 from study.remarks import LINES, say
 from study.convert import ConversionError, find_soffice
 from study.metafile import SYMBOL, draw_emf, draw_wmf, redraw
@@ -835,3 +835,77 @@ class LiveTests(TransactionTestCase):
         self.assertEqual((self.b.devices.count(), self.a.devices.count()), (0, 1))
         self.client.post(reverse("push_off"), {"endpoint": "https://fcm.googleapis.com/x"})
         self.assertEqual(self.a.devices.count(), 0)
+
+
+@override_settings(MEDIA_ROOT=MEDIA)
+class ArrangeTests(TestCase):
+    def setUp(self):
+        self.u = student("AR/1", "Ari One")
+        self.c = Course.objects.get(code="CPE 312")
+        self.client.force_login(self.u)
+
+    def put(self, *titles, kind="notes"):
+        return [Material.objects.create(course=self.c, title=t, kind=kind, uploader=self.u) for t in titles]
+
+    def titles(self):
+        return list(self.c.materials.values_list("title", flat=True))
+
+    def test_by_name(self):
+        self.put("2022 main exam", "2024 main exam", kind="paper")
+        self.put("CPE312 lesson 10", "Zebra", "lec4 - pipes", "CPE 312 Lesson 2", "WEEK_01 intro", "Chapter III", "5. Pumps")
+        self.put("CAT 1", kind="cat")
+        arrange.by_name(self.c)
+        self.assertEqual(self.titles(), ["WEEK_01 intro", "CPE 312 Lesson 2", "Chapter III", "lec4 - pipes", "5. Pumps",
+                                         "CPE312 lesson 10", "Zebra", "CAT 1", "2024 main exam", "2022 main exam"])
+
+    def test_upload_is_sorted_even_without_ai(self):
+        for n in ("lesson 2", "lesson 1"):
+            self.client.post(reverse("upload"), {"code": "cpe312", "files": SimpleUploadedFile(f"{n}.pdf", b"%PDF-1.4 " + n.encode())})
+        self.assertEqual(self.titles(), ["lesson 1", "lesson 2"])
+        self.assertContains(self.client.get(reverse("unit", args=[self.c.pk])), "Ordered by name")
+
+    @override_settings(GEMINI_API_KEY="k")
+    def test_ai_order(self):
+        self.put("scan0042", "final FINAL", "doc (3)")
+        self.put("2023 exam", kind="paper")
+        # by name: "doc (3)", "final FINAL", "scan0042", then the paper
+        with patch("study.ai.reading_order", return_value=[(3, "Fluid properties"), (4, "Exam"), (4, "again"), (99, "?"), (1, "Pipe flow")]):
+            self.assertTrue(arrange.run(self.c.pk))
+        self.assertEqual(self.titles(), ["scan0042", "doc (3)", "final FINAL", "2023 exam"])  # the forgotten one isn't lost, papers stay last
+        page = self.client.get(reverse("unit", args=[self.c.pk]))
+        self.assertEqual([m.title for m in page.context["mats"]], self.titles())  # what students see, not only what's stored
+        self.assertContains(page, "Fluid properties")
+        self.assertContains(page, "judged by AI")
+
+    @override_settings(GEMINI_API_KEY="k")
+    def test_ai_failure_keeps_the_order(self):
+        self.put("lesson 2", "lesson 1")
+        arrange.by_name(self.c)
+        for bad in ({"side_effect": ai.AIError("quota")}, {"return_value": [(1, "x")] * 5}):
+            Course.objects.update(arranging_since=None)
+            with patch("study.ai.reading_order", **bad), self.assertLogs("study.arrange"):
+                self.assertFalse(arrange.run(self.c.pk))
+        self.assertEqual(self.titles(), ["lesson 1", "lesson 2"])
+        self.c.refresh_from_db()
+        self.assertFalse(arrange.busy(self.c))
+        with patch("study.arrange._soon") as s:
+            arrange.if_needed(self.c)  # just tried: wait before using more quota
+        self.assertFalse(s.called)
+
+    @override_settings(GEMINI_API_KEY="k")
+    def test_admin_order_is_respected(self):
+        a, b = self.put("lesson 1", "lesson 2")
+        Course.objects.filter(pk=self.c.pk).update(auto_order=False, arranged_at=NOW() - timedelta(days=1))
+        Material.objects.filter(pk=b.pk).update(order=1)
+        Material.objects.filter(pk=a.pk).update(order=2)
+        self.put("lesson 0")
+        arrange.changed(self.c)
+        self.assertEqual(self.titles(), ["lesson 2", "lesson 1", "lesson 0"])
+        self.assertFalse(arrange.run(self.c.pk))
+
+    def test_other_pages_in_a_question(self):
+        m = lambda q: pages.mentioned(q, 40, 7)  # noqa: E731
+        self.assertEqual(m("compare with page 12 please"), [12])
+        self.assertEqual(m("see pages 3-5"), [3, 4, 5])
+        self.assertEqual(m("pg. 4 and 6, and page 7, page 99"), [4, 6])
+        self.assertEqual(m("why 12 pages? step 3"), [])

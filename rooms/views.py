@@ -40,7 +40,7 @@ def rooms(request):
         messages.success(request, "Room open. Now drag your friends in with the invite link.")
         return redirect("room", r.pk)
     return render(request, "rooms/rooms.html", {
-        "form": form, "rooms": Room.objects.filter(pk__in=request.user.rooms.all()).annotate(n=Count("members"))})
+        "form": form, "rooms": Room.objects.filter(pk__in=request.user.rooms.all()).annotate(n=Count("members")).order_by("-created")})
 
 
 @login_required

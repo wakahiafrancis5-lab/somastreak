@@ -1,6 +1,9 @@
+import asyncio
+
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
 
+from . import notify
 from .notify import group
 
 
@@ -11,6 +14,7 @@ class LiveConsumer(AsyncJsonWebsocketConsumer):
         user = self.scope["user"]
         if not user.is_authenticated:
             return await self.close()
+        notify.LOOP = asyncio.get_running_loop()
         self.group = group(user.pk)
         await self.channel_layer.group_add(self.group, self.channel_name)
         await self.accept()

@@ -130,9 +130,23 @@ body:has(#timer) .toasts{top:118px}
 .timer{flex:none;font:700 1.35rem Fredoka;font-variant-numeric:tabular-nums;padding:4px 14px;border-radius:12px;background:color-mix(in srgb,var(--green) 18%,transparent);color:var(--green-ink);white-space:nowrap}
 .timer.paused{background:color-mix(in srgb,var(--coral) 17%,transparent);color:var(--coral-ink)}
 .ico{width:42px;height:42px;border-radius:12px;border:2px solid var(--line);background:var(--panel);color:var(--ink);font:700 1.1rem Fredoka;display:grid;place-items:center;cursor:pointer;text-decoration:none;flex:none}
-.pages{padding:18px 10px 30px;display:grid;gap:14px;justify-content:safe center;overflow-x:auto}
-.page{background:#fff;box-shadow:0 1px 5px #0003;border-radius:4px;overflow:hidden}
-.page canvas,.page img{display:block;width:100%;height:100%}
+.pages{padding:18px 10px 30px;display:grid;gap:14px;justify-content:safe center;overflow-x:auto;touch-action:pan-x pan-y}
+.page{position:relative;width:var(--w,100%);background:#fff;box-shadow:0 1px 5px #0003;border-radius:4px;overflow:hidden}
+.page .base,.page img{display:block;width:100%;height:100%}
+.page .detail{position:absolute}
+/* Invisible real text over the drawing, so it can be selected and copied. Positions come from PDF.js. */
+.textLayer{position:absolute;inset:0;overflow:clip;line-height:1;text-align:initial;-webkit-text-size-adjust:none;text-size-adjust:none;forced-color-adjust:none;transform-origin:0 0;user-select:text;-webkit-user-select:text}
+.textLayer :is(span,br){color:transparent;position:absolute;white-space:pre;cursor:text;transform-origin:0 0}
+.textLayer>:not(.markedContent),.textLayer .markedContent span:not(.markedContent){z-index:1}
+.textLayer span.markedContent{top:0;height:0}
+.textLayer ::selection{background:#3d8bff59;color:transparent}
+.textLayer br::selection{background:transparent}
+.textLayer .endOfContent{display:block;position:absolute;inset:100% 0 0;z-index:0;cursor:default;user-select:none;-webkit-user-select:none}
+.textLayer.selecting .endOfContent{top:0}
+.textLayer[data-main-rotation="90"]{transform:rotate(90deg) translateY(-100%)}
+.textLayer[data-main-rotation="180"]{transform:rotate(180deg) translate(-100%,-100%)}
+.textLayer[data-main-rotation="270"]{transform:rotate(270deg) translateX(-100%)}
+.pinching .textLayer,.pinching .detail{visibility:hidden}
 .finish{max-width:560px;margin:0 auto;padding:0 14px 90px;display:grid;gap:12px}
 .say{position:fixed;right:16px;bottom:16px;z-index:40;display:flex;gap:10px;align-items:end;max-width:min(400px,calc(100vw - 32px));transition:transform .35s,opacity .35s,visibility .35s}
 .say:not(.on){transform:translateY(40px);opacity:0;visibility:hidden}

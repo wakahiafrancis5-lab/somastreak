@@ -2,6 +2,7 @@
 Sends news to open pages (web sockets) and to phones where the app is closed (push notifications).
 Nothing here may ever break the page that caused the news, so failures are only logged.
 """
+import asyncio
 import base64
 import json
 import logging
@@ -18,6 +19,9 @@ from .models import PushDevice, PushKeys
 log = logging.getLogger(__name__)
 # Only the real notification services, so a made-up address can't turn this server against somebody else.
 SERVICES = ("fcm.googleapis.com", ".push.services.mozilla.com", ".push.apple.com", ".notify.windows.com")
+
+LOOP = None  # the server's event loop, noted when the first page connects
+BESIDE = "beside"
 
 
 def group(user_id):
@@ -36,7 +40,10 @@ def send(user_ids, **news):
             await layer.group_send(group(i), {"type": "news", "news": news})
 
     try:
-        async_to_sync(deliver)()
+        if threading.current_thread().name == BESIDE and LOOP and LOOP.is_running():
+            asyncio.run_coroutine_threadsafe(deliver(), LOOP)  # a background job hands it to the server's own loop
+        else:
+            async_to_sync(deliver)()
     except Exception:
         log.exception("Live update not sent")
 
@@ -88,7 +95,7 @@ def _post(device, message, private):
 
 
 def _beside(work):
-    threading.Thread(target=work, daemon=True).start()
+    threading.Thread(target=work, daemon=True, name=BESIDE).start()
 
 
 def push(users, title, body, url):

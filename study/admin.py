@@ -68,6 +68,9 @@ class MaterialAdmin(admin.ModelAdmin):
         return obj.nr
 
     def save_model(self, request, obj, form, change):
+        if change and "order" in form.changed_data and obj.course.auto_order:
+            Course.objects.filter(pk=obj.course_id).update(auto_order=False)
+            self.message_user(request, f"{obj.course.code} now keeps your order. To let the AI arrange it again, tick \"arrange by itself\" on the course.")
         if not change:
             obj.uploader = request.user
         super().save_model(request, obj, form, change)

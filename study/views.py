@@ -21,7 +21,7 @@ from django.views.decorators.http import require_POST
 from live import notify
 from rooms.models import Challenge, Room
 
-from . import ai, checkpoints, game, pages, services
+from . import ai, arrange, checkpoints, game, pages, services
 from .convert import OFFICE, VERSION, ConversionError, to_pdf
 from .forms import CourseFields, ExamForm, QuestionForm, UploadForm, fingerprint
 from .models import Checkpoint, Course, Exam, Material, MaterialFile, MaterialProgress, Question, clean_code
@@ -68,7 +68,7 @@ def home(request):
     return render(request, "study/home.html", {
         "log": log, "remark": remark(request.session, u, log, exams[0] if exams else None), "resume": resume,
         "quests": services.quests_for(u, log), "exams": exams, "exam_form": ExamForm(u), "nudges": nudges,
-        "courses": _with_progress(u, u.courses.all()), "rooms": Room.objects.filter(pk__in=u.rooms.all()).annotate(n=Count("members")),
+        "courses": _with_progress(u, u.courses.all()), "rooms": Room.objects.filter(pk__in=u.rooms.all()).annotate(n=Count("members")).order_by("-created"),
         "challenges": Challenge.objects.filter(room__members=u, settled=False, ends__gt=timezone.now()).exclude(
             entries__in=u.challenge_entries.filter(finished__isnull=False)).select_related("room", "creator").distinct()[:4],
         "week": services.heatmap(u, 1)[0], "tomorrow_goal": u.goal_minutes if u.goal_minutes != log.goal_minutes else None,
@@ -76,7 +76,7 @@ def home(request):
 
 
 def _with_progress(u, courses):
-    courses = list(courses.annotate(total=Count("materials", filter=Q(materials__hidden=False))))
+    courses = list(courses.annotate(total=Count("materials", filter=Q(materials__hidden=False))).order_by("code"))
     done = dict(u.reading.filter(done=True, material__hidden=False).order_by()
                 .values_list("material__course").annotate(Count("pk")))
     for c in courses:
@@ -96,7 +96,7 @@ def units(request):
         messages.success(request, f"{c.code} added. Be the first to post notes." if new else f"{c.code} was already here. You're in it now.")
         return redirect("unit", c.pk)
     q = request.GET.get("q", "").strip()
-    others = Course.objects.exclude(students=u).annotate(n=Count("students"))
+    others = Course.objects.exclude(students=u).annotate(n=Count("students")).order_by("code")
     if q:
         others = others.filter(Q(code__icontains=q) | Q(title__icontains=q))
     return render(request, "study/units.html", {
@@ -119,6 +119,7 @@ def enrol(request, pk):
 @login_required
 def unit(request, pk):
     c = get_object_or_404(Course, pk=pk)
+    arrange.if_needed(c)
     everything = c.materials.visible_to(request.user)
     counts = dict(everything.order_by().values_list("kind").annotate(Count("pk")))
     kinds = [(v, label, counts[v]) for v, label in Material.Kind.choices if v in counts]
@@ -135,8 +136,17 @@ def unit(request, pk):
         found_next = found_next or m.is_next
         m.shift = [0, 1, 2, 1, 0, -1, -2, -1][i % 8]
     return render(request, "study/unit.html", {
-        "c": c, "mats": mats, "kinds": kinds, "kind": kind, "total": sum(counts.values()), "enrolled": request.user.courses.filter(pk=pk).exists(),
+        "c": c, "arranging": arrange.busy(c), "mats": mats, "kinds": kinds, "kind": kind, "total": sum(counts.values()), "enrolled": request.user.courses.filter(pk=pk).exists(),
         "n_questions": c.questions.filter(hidden=False).count(), "classmates": c.students.count()})
+
+
+@login_required
+@require_POST
+def arrange_now(request, pk):
+    c = get_object_or_404(Course, pk=pk)
+    say_, text = arrange.by_hand(c)
+    (messages.success if say_ else messages.error)(request, text)
+    return redirect("unit", pk)
 
 
 # ---------- materials ----------
@@ -222,6 +232,7 @@ def _file_away(user, course, d, titles, kinds, join, replace=False):
                     MaterialFile.objects.create(material=old, file=f, mime=mime, sha=sha, converter=version)
                     stale = before.file.name
                     before.delete()
+                    Material.objects.filter(pk=old.pk).update(gist=None)
                 before.file.storage.delete(stale)
                 updated.append(old.title)
                 continue
@@ -259,6 +270,8 @@ def upload(request):
             messages.error(request, error)
             return redirect("upload")
         u.courses.add(course)
+        if added or updated:
+            arrange.changed(course)
         for _ in added:
             earns = services.today_log(u).uploads < game.UPLOAD_DAILY_XP_CAP
             celebrate(request, services.record(u, "uploads", game.XP_UPLOAD if earns else 0))
@@ -439,7 +452,10 @@ def ask(request, pk):
     recent = reversed(u.asks.filter(material=m, created__gte=timezone.now() - timedelta(hours=2))[:3])
     try:
         parts = pages.page_parts(m, page, page)
-        a = ai.help_with(parts, f"{m.course.code} {m.title}", page, q, [(x.question, x.answer) for x in recent])
+        others = pages.mentioned(q, checkpoints.total_pages(m), page)
+        for n in others:
+            parts += pages.page_parts(m, n, n)
+        a = ai.help_with(parts, f"{m.course.code} {m.title}", page, q, [(x.question, x.answer) for x in recent], others)
     except ai.AIError as e:
         bucket = "ask_quota" if e.kind == "quota" else "ask_busy"
         return JsonResponse({"error": say(request.session, bucket)["text"], "left": checkpoints.asks_left(u)})

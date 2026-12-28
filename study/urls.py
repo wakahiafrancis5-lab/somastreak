@@ -7,6 +7,7 @@ urlpatterns = [
     path("units/", views.units, name="units"),
     path("units/<int:pk>/", views.unit, name="unit"),
     path("units/<int:pk>/enrol/", views.enrol, name="enrol"),
+    path("units/<int:pk>/arrange/", views.arrange_now, name="arrange_now"),
     path("units/<int:pk>/quiz/", views.quiz, name="quiz"),
     path("units/<int:pk>/quiz/add/", views.add_question, name="add_question"),
     path("quiz/<int:pk>/answer/", views.answer, name="answer"),

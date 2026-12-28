@@ -32,6 +32,12 @@ class Course(models.Model):
     title = models.CharField(max_length=120)
     emoji = models.CharField(max_length=8, default="📘")
     added_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    auto_order = models.BooleanField("arrange by itself", default=True, help_text="Untick to keep the order you set by hand.")
+    changed_at = models.DateTimeField(null=True, blank=True, editable=False)   # last time notes were added
+    arranged_at = models.DateTimeField(null=True, blank=True, editable=False)
+    arranged_ai = models.BooleanField(default=False, editable=False)
+    arrange_tried = models.DateTimeField(null=True, blank=True, editable=False)
+    arranging_since = models.DateTimeField(null=True, blank=True, editable=False)
 
     class Meta:
         ordering = ["code"]
@@ -55,7 +61,8 @@ class MaterialQuerySet(models.QuerySet):
         return self if user.is_staff else self.filter(Q(hidden=False) | Q(uploader=user))
 
     def with_counts(self):
-        return self.annotate(n_thanks=Count("thanks", distinct=True)).select_related("course", "uploader")
+        # Django drops a model's default order once a query counts something, so ask for it out loud.
+        return self.annotate(n_thanks=Count("thanks", distinct=True)).select_related("course", "uploader").order_by("order", "created")
 
 
 class Material(models.Model):
@@ -74,6 +81,8 @@ class Material(models.Model):
     kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.NOTES)
     uploader = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name="materials")
     order = models.PositiveSmallIntegerField(default=100, help_text="Lower numbers come first on the unit path.")
+    topic = models.CharField(max_length=100, blank=True, help_text="What it covers, in a few words. Written by the AI.")
+    gist = models.TextField(null=True, blank=True, editable=False)  # the first words inside, used for arranging
     hidden = models.BooleanField(default=False)
     thanks = models.ManyToManyField(User, blank=True, related_name="thanked")
     reports = models.ManyToManyField(User, blank=True, related_name="reported")

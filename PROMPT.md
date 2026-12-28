@@ -14,6 +14,8 @@ Build a complete, runnable Django project called **SomaStreak**: a fun study sit
 
 **Posting.** Any student types a course code and course title, then selects many files at once. They go to that course's shelf; a new code opens a new shelf. `cpe324` and `CPE-324` are the same course. PowerPoint and Word files are converted to PDF on the server with LibreOffice. Several photos can form one paper. Send files one by one with progress and retry, shrink photos in the browser, skip files already on the shelf, check real file contents, and hide a material after three reports.
 
+**Reader and order.** Pages stay sharp at any zoom (pinch, double tap) and text can be selected and copied. Notes are put in reading order by AI from what is inside them, not only by file name; past papers go last.
+
 **Timer.** It runs only while the reading page is visible and in use. It pauses when the student leaves, closes the tab, goes offline or is idle for 5 minutes, and continues later the same day. The server must calculate the time, so changing the clock or opening many tabs earns nothing.
 
 **Streak.** Reaching the daily goal adds one day. Missing it resets the streak. Goal changes start tomorrow. Keep one record per student per day as the source of truth.
