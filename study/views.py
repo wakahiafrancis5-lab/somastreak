@@ -17,7 +17,7 @@ from django.views.decorators.http import require_POST
 from rooms.models import Room
 
 from . import game, services
-from .convert import OFFICE, ConversionError, to_pdf
+from .convert import OFFICE, VERSION, ConversionError, to_pdf
 from .forms import CourseFields, ExamForm, QuestionForm, UploadForm, fingerprint
 from .models import Course, Exam, Material, MaterialFile, MaterialProgress, Question, clean_code
 from .remarks import POSTED, READER, remark
@@ -159,7 +159,7 @@ def library(request):
 
 
 def _file_away(user, course, d, titles, kinds, join):
-    """Turn uploaded files into materials. Returns (added titles, titles already on the shelf)."""
+    """Turn uploaded files into materials. Returns titles in three lists: added, already there, refreshed."""
     groups, photos = [], None
     for i, f in enumerate(d["files"]):
         title = " ".join((titles[i] if i < len(titles) else "").split()) or Path(f.name).stem.replace("_", " ")
@@ -172,23 +172,38 @@ def _file_away(user, course, d, titles, kinds, join):
             groups.append(photos)
         else:
             groups.append({"title": title, "kind": kind, "files": [f]})
-    added, skipped = [], []
+    added, skipped, updated = [], [], []
     for g in groups:
         for f in g["files"]:
             f.sha = fingerprint(f)
         known = MaterialFile.objects.filter(material__course=course, sha__in=[f.sha for f in g["files"]])
         if known.values("sha").distinct().count() == len({f.sha for f in g["files"]}):
+            old = known.filter(converter__lt=VERSION).select_related("material")
+            if g["files"][0].sniffed in OFFICE and old:
+                # Same slides, but converted before the converter got better. Swap in a fresh PDF and keep
+                # the title, thanks and everyone's reading place. A new row means phones don't show a cached copy.
+                f = g["files"][0]
+                for o in old:
+                    f.seek(0)
+                    with transaction.atomic():
+                        MaterialFile.objects.create(material=o.material, file=to_pdf(f, f.sniffed), mime="application/pdf",
+                                                    sha=f.sha, order=o.order, converter=VERSION)
+                        stale = o.file.name
+                        o.delete()
+                    o.file.storage.delete(stale)
+                    updated.append(o.material.title)
+                continue
             skipped.append(g["title"])
             continue
         # Fingerprints are of the original file, so the same slides posted twice are caught before converting.
-        ready = [(to_pdf(f, f.sniffed), "application/pdf", f.sha) if f.sniffed in OFFICE else (f, f.sniffed, f.sha)
+        ready = [(to_pdf(f, f.sniffed), "application/pdf", f.sha, VERSION) if f.sniffed in OFFICE else (f, f.sniffed, f.sha, 0)
                  for f in g["files"]]
         with transaction.atomic():
             m = Material.objects.create(course=course, title=g["title"][:140], kind=g["kind"], uploader=user)
-            for i, (f, mime, sha) in enumerate(ready):
-                MaterialFile.objects.create(material=m, file=f, mime=mime, sha=sha, order=i)
+            for i, (f, mime, sha, version) in enumerate(ready):
+                MaterialFile.objects.create(material=m, file=f, mime=mime, sha=sha, order=i, converter=version)
         added.append(m.title)
-    return added, skipped
+    return added, skipped, updated
 
 
 @login_required
@@ -202,7 +217,7 @@ def upload(request):
         d = form.cleaned_data
         course, new = Course.shelf(d["code"], d["course_title"], u)
         try:
-            added, skipped = _file_away(u, course, d, request.POST.getlist("titles"), request.POST.getlist("kinds"),
+            added, skipped, updated = _file_away(u, course, d, request.POST.getlist("titles"), request.POST.getlist("kinds"),
                                         request.POST.get("join") == "1")
         except Exception as e:
             if new and not course.materials.exists():
@@ -222,9 +237,11 @@ def upload(request):
             celebrate(request, services.record(u, "uploads", game.XP_UPLOAD if earns else 0))
         url = reverse("unit", args=[course.pk])
         if wants_json:
-            return JsonResponse({"added": added, "skipped": skipped, "url": url, "shelf": str(course), "say": random.choice(POSTED)})
+            return JsonResponse({"added": added, "skipped": skipped, "updated": updated, "url": url, "shelf": str(course), "say": random.choice(POSTED)})
         if added:
             messages.success(request, f"{len(added)} posted to {course.code}. {random.choice(POSTED)}")
+        if updated:
+            messages.success(request, f"Refreshed with a clearer copy: {', '.join(updated)}")
         if skipped:
             messages.error(request, f"Already on the shelf: {', '.join(skipped)}")
         return redirect(url)

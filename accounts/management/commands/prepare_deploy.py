@@ -10,6 +10,7 @@ from django.db import connection
 
 from accounts.models import User, clean_reg
 from study.convert import find_soffice
+from study.metafile import Unsupported, _outline
 
 
 class Command(BaseCommand):
@@ -20,6 +21,13 @@ class Command(BaseCommand):
         self.lock_tables()
         self.check_storage()
         self.stdout.write("PowerPoint and Word converter: " + ("ready" if find_soffice() else "NOT INSTALLED"))
+        try:
+            _outline(("Times New Roman", False, True), 0x3BC)
+            _outline(("Times New Roman", False, False), 0x239B)
+            state = "ready"
+        except Unsupported:
+            state = "NOT READY (Liberation and DejaVu fonts are missing)"
+        self.stdout.write(f"Formula drawing: {state}")
         self.first_admin()
 
     def lock_tables(self):

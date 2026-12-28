@@ -129,7 +129,7 @@
     });
   }
 
-  const added = [], skipped = [];
+  const added = [], skipped = [], updated = [];
   let where;
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
@@ -159,17 +159,17 @@
         i.done = !d.error; i.x.hidden = i.done;
         i.el.classList.add(d.error ? "bad" : "ok");
       }
-      g[0].note.textContent = d.error || (d.added.length ? "Posted ✅" : "Already on the shelf, skipped");
+      g[0].note.textContent = d.error || (d.added.length ? "Posted ✅" : d.updated.length ? "Refreshed with a clearer copy ✅" : "Already on the shelf, skipped");
       if (d.error) bad++;
-      else { added.push(...d.added); skipped.push(...d.skipped); where = d; }
+      else { added.push(...d.added); skipped.push(...d.skipped); updated.push(...d.updated); where = d; }
     }
     busy = go.disabled = false;
     if (bad) { refresh(); return fail(`${bad} didn't go through. The rest are posted. Fix or remove the red ones, then tap Post again.`); }
     form.hidden = true;
     const box = $("result");
     box.hidden = false;
-    box.querySelector("h1").textContent = added.length ? `${added.length} posted to ${where.shelf}` : "We already had those";
-    box.querySelector("p").textContent = added.length ? where.say : "Someone beat you to it. Got anything else?";
+    box.querySelector("h1").textContent = added.length ? `${added.length} posted to ${where.shelf}` : updated.length ? `${updated.length} refreshed in ${where.shelf}` : "We already had those";
+    box.querySelector("p").textContent = added.length ? where.say : updated.length ? "Same notes, clearer copy. Everyone keeps their place." : "Someone beat you to it. Got anything else?";
     if (skipped.length && added.length) {
       const ul = box.querySelector("ul");
       ul.hidden = false;

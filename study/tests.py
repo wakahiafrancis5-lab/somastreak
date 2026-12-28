@@ -1,7 +1,9 @@
 import io
 import shutil
+import struct
 import tempfile
 import unittest
+from pathlib import Path
 import zipfile
 from datetime import timedelta
 from unittest.mock import patch
@@ -20,6 +22,8 @@ from rooms.services import month_report, scoreboard
 from study import services
 from study.remarks import LINES, say
 from study.convert import ConversionError, find_soffice
+from study.metafile import SYMBOL, draw_emf, draw_wmf, redraw
+from study.officefix import redraw_formulas
 from study.models import Course, DayLog, Material, MaterialFile, Question, clean_code, clean_title
 
 MEDIA = tempfile.mkdtemp()
@@ -290,6 +294,19 @@ class SiteTests(TestCase):
         f = Material.objects.get(title="Lecture").files.get()
         self.assertEqual((f.mime, f.file.name[-4:]), ("application/pdf", ".pdf"))
 
+    def test_reposting_refreshes_an_old_conversion(self):
+        slides = lambda: self.fake_office("ppt/presentation.xml")  # noqa: E731
+        with patch("study.views.to_pdf", side_effect=lambda f, k: SimpleUploadedFile("o.pdf", b"%PDF-1.4 new")):
+            self.post(slides(), json=True)
+            old = MaterialFile.objects.get(material__title="Lecture")
+            MaterialFile.objects.filter(pk=old.pk).update(converter=0)
+            r = self.post(slides(), json=True).json()
+            again = self.post(slides(), json=True).json()
+        self.assertEqual((r["added"], r["updated"], again["skipped"]), ([], ["Lecture"], ["Lecture"]))
+        new = MaterialFile.objects.get(material__title="Lecture")
+        self.assertNotEqual(new.pk, old.pk)
+        self.assertFalse(old.file.storage.exists(old.file.name))
+
     def test_failed_conversion_leaves_nothing(self):
         with patch("study.views.to_pdf", side_effect=ConversionError("nope")):
             r = self.post(self.fake_office("ppt/presentation.xml"), code="CPE 999", title="New", json=True)
@@ -423,3 +440,65 @@ class DeployTests(TransactionTestCase):
             call_command("prepare_deploy")
             call_command("prepare_deploy")
         self.assertTrue(User.objects.get(is_superuser=True).check_password("long-enough-1"))
+
+
+def formula(wrap=None):
+    """u = a / (8 mu), as Equation Editor stores it. wrap adds the extra scaling PowerPoint puts in when it re-saves."""
+    def rec(f, *w, raw=b""):
+        d = struct.pack(f"<{len(w)}h", *w) + raw
+        return struct.pack("<IH", 3 + len(d) // 2, f) + d
+
+    w, h = 2000, 900
+    b = [rec(0x20B, 0, 0), rec(0x20C, h, w) if not wrap else rec(0x20C, h * 2, w * 2), rec(0x12E, 24)]
+    if wrap:
+        (xn, xd), (yn, yd) = wrap
+        b += [rec(0x1E), rec(0x412, yd, yn, xd, xn), rec(0x20C, h, w)]
+    b += [rec(0x2FA, 0, 16, 0, raw=b"\0" * 4), rec(0x12D, 0), rec(0x214, 460, 700), rec(0x213, 460, 1300)]
+    for x, y, t, name, cs in ((30, 560, b"u ", b"Times New Roman\0", 0), (900, 330, b"a ", b"Times New Roman\0", 0),
+                              (740, 820, b"8 ", b"Times New Roman\0", 0), (940, 820, b"m ", b"Symbol\0\0", 2)):
+        b += [rec(0x2FB, raw=struct.pack("<5h8B", -384, 0, 0, 0, 400, 1, 0, 0, cs, 0, 0, 0, 0) + name), rec(0x12D, 1),
+              rec(0xA32, y, x, 2, 0, raw=t), rec(0x1F0, 1)]
+    head = struct.pack("<IHhhhhHIH", 0x9AC6CDD7, 0, 0, 0, w, h, 1440, 0, 0)
+    return head + struct.pack("<HHHIHIH", 1, 9, 0x300, 0, 2, 0, 0) + b"".join(b) + rec(0)
+
+
+class FormulaTests(unittest.TestCase):
+    def boxes(self, cv):
+        return [[f(p[a] for c in cs for p in c) for f in (min, max) for a in (0, 1)] for _, cs in cv.shapes]
+
+    @unittest.skipUnless(find_soffice(), "needs the fonts that come with LibreOffice")
+    def test_letters_keep_their_width_when_powerpoint_rescales(self):
+        plain = self.boxes(draw_wmf(formula()))
+        wrapped = self.boxes(draw_wmf(formula(((2, 1), (2, 1)))))
+        self.assertEqual(len(plain), 5)  # four letters and a fraction bar
+        half = self.boxes(draw_wmf(formula(((1, 1), (1, 1)))))
+        for a, b, c in zip(plain, wrapped, half):
+            for u, v, w in zip(a, b, c):
+                self.assertAlmostEqual(u, v / 2, places=3)
+                self.assertAlmostEqual(u, w, places=3)
+
+    @unittest.skipUnless(find_soffice(), "needs the fonts that come with LibreOffice")
+    def test_swapped_inside_the_file_without_fonts(self):
+        new = redraw(formula())
+        self.assertEqual(new[40:44], b" EMF")
+        self.assertEqual(draw_emf(new).letters, 0)  # shapes only, so no font can spoil it
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "a.pptx"
+            with zipfile.ZipFile(p, "w") as z:
+                z.writestr("ppt/media/image1.wmf", formula())
+                z.writestr("ppt/media/image2.wmf", b"junk")
+                z.writestr("ppt/presentation.xml", "<x/>")
+            self.assertEqual(redraw_formulas(p, "pptx"), 1)
+            with zipfile.ZipFile(p) as z:
+                self.assertEqual((z.read("ppt/media/image1.wmf")[40:44], z.read("ppt/media/image2.wmf")), (b" EMF", b"junk"))
+
+    def test_broken_files_are_left_alone(self):
+        for junk in (b"", b"\xd7\xcd\xc6\x9a", formula()[:90], b"\x01\0\0\0" + b"\xff" * 200):
+            redraw(junk)  # must not raise
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "a.ppt"
+            p.write_bytes(b"not a real file")
+            with self.assertLogs("study.officefix"):
+                self.assertEqual(redraw_formulas(p, "ppt"), 0)
+            self.assertEqual(p.read_bytes(), b"not a real file")
+        self.assertEqual(SYMBOL[0x6D][0], 0x3BC)

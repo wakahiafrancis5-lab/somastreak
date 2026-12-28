@@ -13,18 +13,23 @@ from pathlib import Path
 from django.conf import settings
 from django.core.files.base import ContentFile
 
+from .officefix import redraw_formulas
+
 TIMEOUT = 120       # seconds for one file
 WAIT = 90           # seconds to queue behind other conversions
 MAX_UNPACKED = 600 * 1024 * 1024
+VERSION = 2         # raise this when conversion improves: posting a file again then refreshes the old copy
 OFFICE = {"pptx", "ppt", "docx", "doc", "odp", "odt"}
 _threads = threading.Lock()
 
-# No macros, and no fetching of links that a document points to.
+# No macros, and no fetching of links that a document points to. Formulas keep the look they had in the
+# file (officefix.py redraws them) instead of being rebuilt by LibreOffice Math.
 PROFILE = """<?xml version="1.0" encoding="UTF-8"?>
 <oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
 <item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop></item>
 <item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="DisableMacrosExecution" oor:op="fuse"><value>true</value></prop></item>
 <item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="BlockUntrustedRefererLinks" oor:op="fuse"><value>true</value></prop></item>
+<item oor:path="/org.openoffice.Office.Common/Filter/Microsoft/Import"><prop oor:name="MathTypeToMath" oor:op="fuse"><value>false</value></prop></item>
 </oor:items>"""
 
 
@@ -132,8 +137,20 @@ def to_pdf(f, kind):
         env.update(TMP=str(tmp), TEMP=str(tmp), TMPDIR=str(tmp))
         if os.name == "posix":
             env["HOME"] = str(tmp)
-        _run([soffice, f"-env:UserInstallation={(tmp / 'profile').as_uri()}", "--headless", "--norestore", "--nolockcheck",
-              "--convert-to", "pdf", "--outdir", str(out), str(src)], env)
+
+        def convert(source, target):
+            _run([soffice, f"-env:UserInstallation={(tmp / 'profile').as_uri()}", "--headless", "--norestore", "--nolockcheck",
+                  "--convert-to", target, "--outdir", str(out), str(source)], env)
+
+        if kind == "doc" and "Equation".encode("utf-16-le") in src.read_bytes():
+            # Formulas can't be reached inside old Word files, so go through the newer format first.
+            convert(src, "docx")
+            newer = out / "in.docx"
+            if newer.exists() and redraw_formulas(newer, "docx"):
+                src = newer
+        else:
+            redraw_formulas(src, kind)
+        convert(src, "pdf")
         pdf = out / "in.pdf"
         data = pdf.read_bytes() if pdf.exists() else b""
     if not data.startswith(b"%PDF-"):

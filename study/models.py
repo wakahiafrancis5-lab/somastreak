@@ -102,6 +102,7 @@ class MaterialFile(models.Model):
     file = models.FileField(upload_to=upload_path)
     mime = models.CharField(max_length=20)
     sha = models.CharField(max_length=64, blank=True, db_index=True, editable=False)
+    converter = models.PositiveSmallIntegerField(default=0, editable=False)
     order = models.PositiveSmallIntegerField(default=0)
 
     class Meta:

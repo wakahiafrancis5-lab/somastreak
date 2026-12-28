@@ -43,7 +43,7 @@ ADMIN_PASSWORD=
 
 3. **Settings > Networking > Generate Domain**. That's the link you share.
 4. **Settings > Deploy > Healthcheck Path**: `/healthz`. Keep replicas at 1.
-5. Deploy. The log should say `File storage works`, `PowerPoint and Word converter: ready` and `Admin created`.
+5. Deploy. The log should say `File storage works`, `PowerPoint and Word converter: ready`, `Formula drawing: ready` and `Admin created`.
 6. Log in at `/admin/`, then delete `ADMIN_PASSWORD` from the variables.
 
 Every later `git push` redeploys and updates the database by itself.

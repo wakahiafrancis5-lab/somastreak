@@ -2,7 +2,7 @@ from django import forms
 from django.contrib import admin
 from django.db.models import Count
 
-from .convert import OFFICE, ConversionError, to_pdf
+from .convert import OFFICE, VERSION, ConversionError, to_pdf
 from .forms import fingerprint, sniff
 from .models import Course, DayLog, Material, MaterialFile, Question
 
@@ -22,6 +22,7 @@ class FileForm(forms.ModelForm):
             if kind in OFFICE:
                 try:
                     f, kind = to_pdf(f, kind), "application/pdf"
+                    self.instance.converter = VERSION
                 except ConversionError as e:
                     raise forms.ValidationError(str(e))
             self.instance.mime = kind
