@@ -4,8 +4,8 @@ from datetime import timedelta
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, transaction
-from django.db.models import Count
-from django.http import Http404
+from django.db.models import Count, Prefetch
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.dateparse import parse_date
@@ -13,13 +13,13 @@ from django.views.decorators.http import require_POST
 
 from accounts.models import User
 from study import services as study
-from study.game import NUDGES
-from study.models import DayLog
+from study.game import NUDGES, XP_QUIZ
+from study.models import Course, DayLog, Material, Question
 from study.views import celebrate, flash_errors
 
-from . import services
+from . import challenges, services
 from .forms import PactForm, RoomForm
-from .models import Nudge, Pact, PactMember, Room
+from .models import Challenge, ChallengeEntry, Nudge, Pact, PactMember, Room
 
 
 def my_room(request, pk):
@@ -55,7 +55,11 @@ def room(request, pk):
     boards = [services.scoreboard(p) for p in r.pacts.all()[:10]]
     for b in boards:
         b["me"] = next((p for p in b["players"] if p.user_id == request.user.pk), None)
+    members = [row["u"] for row in rows]
     return render(request, "rooms/room.html", {
+        "challenges": [challenges.board(c, members, request.user) for c in r.challenges.select_related("creator", "winner")[:5]],
+        "sources": Course.objects.filter(students__in=members).distinct().prefetch_related(
+            Prefetch("materials", Material.objects.filter(hidden=False).order_by("order", "created"), to_attr="shown")),
         "r": r, "rows": rows, "boards": boards, "nudges": random.sample(NUDGES, 4),
         "pact_form": PactForm(initial={"start": today + timedelta(days=1), "stake": 200}),
         "invite": request.build_absolute_uri(f"/join/{r.code}/")})
@@ -121,6 +125,80 @@ def kick(request, pk, uid):
             r.members.remove(uid)
             messages.success(request, "Removed.")
     return redirect("room", pk)
+
+
+# ---------- challenges ----------
+@login_required
+@require_POST
+def new_challenge(request, pk):
+    r = my_room(request, pk)
+    if r.challenges.filter(settled=False, ends__gt=timezone.now()).count() >= 5:
+        messages.error(request, "Five challenges are already running. Finish those first, warrior.")
+        return redirect("room", pk)
+    kind, _, key = request.POST.get("source", "").partition("-")
+    material = course = None
+    if key.isdigit():
+        if kind == "m":
+            material = get_object_or_404(Material.objects.visible_to(request.user).select_related("course"), pk=key)
+            course = material.course
+        elif kind == "c":
+            course = get_object_or_404(Course, pk=key)
+    if not course:
+        messages.error(request, "Pick what the challenge is about.")
+        return redirect("room", pk)
+    count = 10 if request.POST.get("count") == "10" else 5
+    hours = {"24": 24, "72": 72, "168": 168}.get(request.POST.get("hours"), 24)
+    ids = challenges.pick(material, course, count)
+    if len(ids) < 3:
+        messages.error(request, "Not enough questions for that yet. Try other notes, try again in a few minutes, or write some questions on the course page.")
+        return redirect("room", pk)
+    title = f"{course.code}: {material.title}" if material else f"{course.code} {course.title}"
+    c = Challenge.objects.create(room=r, creator=request.user, title=title[:160], questions=ids, ends=timezone.now() + timedelta(hours=hours))
+    messages.success(request, "Challenge is live. Go first, before they accuse you of something.")
+    return redirect("challenge", c.pk)
+
+
+def my_challenge(request, pk):
+    return get_object_or_404(Challenge.objects.select_related("room", "creator", "winner"), pk=pk, room__members=request.user)
+
+
+@login_required
+def challenge(request, pk):
+    c = my_challenge(request, pk)
+    entry = c.entries.filter(user=request.user).first()
+    if c.open and not (entry and entry.finished):
+        if request.method == "POST":
+            entry, _ = ChallengeEntry.objects.get_or_create(challenge=c, user=request.user)
+        if entry:
+            qs = challenges.finish_if_done(c, entry)
+            if qs:
+                for q in qs:
+                    q.shuffled = random.sample(q.options, len(q.options))
+                return render(request, "rooms/play.html", {"c": c, "qs": qs, "done": len(entry.answers), "total": len(entry.answers) + len(qs)})
+    return render(request, "rooms/challenge.html", {"c": c, "b": challenges.board(c, list(c.room.members.all()), request.user)})
+
+
+@login_required
+@require_POST
+def challenge_answer(request, pk, qid):
+    c = my_challenge(request, pk)
+    q = get_object_or_404(Question, pk=qid)
+    pick = request.POST.get("pick")
+    if pick not in dict(q.options) or qid not in c.questions:
+        return JsonResponse({}, status=400)
+    ok = pick == q.correct
+    with transaction.atomic():
+        entry = ChallengeEntry.objects.select_for_update().filter(challenge=c, user=request.user, finished__isnull=True).first()
+        if not entry or not c.open:
+            return JsonResponse({}, status=409)
+        ok = entry.answers.setdefault(str(qid), ok)  # the first answer is the one that counts
+        entry.save(update_fields=["answers"])
+        left = challenges.finish_if_done(c, entry)
+    ev = study.record(request.user, "quiz_correct", XP_QUIZ) if ok else []
+    if not left:
+        celebrate(request, ev)
+        ev = []
+    return JsonResponse({"ok": ok, "correct": q.correct, "why": q.why, "events": ev})
 
 
 # ---------- bets ----------

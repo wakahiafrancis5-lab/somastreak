@@ -8,6 +8,8 @@
 </header>
 <div class="pages" id="pages">{% for f in files %}<div data-file="{% url 'material_file' f.pk %}" data-mime="{{ f.mime }}" hidden></div>{% empty %}<p>This material has no files.</p>{% endfor %}<p id="loading" class="mute">Fetching the wisdom…</p></div>
 <div class="finish">
+  <div class="card stack tight"><p><b class="num" id="readcount">{{ p.pages_read|length }}</b> of <b class="num" id="pagecount">{{ p.pages|default:"?" }}</b> pages properly read</p>
+  {% if can_check %}<p class="small mute">Checkpoints: a few questions on what you just read.</p><div class="tabs" id="checks"></div>{{ checks|json_script:"checkstate" }}{% endif %}</div>
   <form method="post" action="{% url 'material_action' m.pk 'done' %}">{% csrf_token %}<button class="btn {% if not p.done %}green{% else %}ghost{% endif %} wide">{% if p.done %}Mark as not done{% else %}Done with this one{% endif %}</button></form>
   <p class="small mute">Shared by {{ m.uploader.first|default:"someone" }} for {{ m.course.code }}.</p>
   <div class="row wrap">
@@ -16,6 +18,15 @@
     {% else %}<form method="post" action="{% url 'material_action' m.pk 'report' %}" data-confirm="Report this as wrong, stolen or leaked?">{% csrf_token %}<button class="link">Report a problem</button></form>{% endif %}</div>
 </div>
 {% include "study/timer.html" with material=m.pk %}
+{% if ai or can_check %}<div class="fabs">{% if can_check %}<button class="btn ghost sm" id="quizme">🎯 Quiz me</button>{% endif %}{% if ai %}<button class="btn sm" id="askopen">💬 Ask</button>{% endif %}</div>{% endif %}
+<dialog class="sheet" id="check" aria-labelledby="check-t" data-base="{% url 'read' m.pk %}check/" data-answer="{% url 'answer' 0 %}" data-flag="{% url 'flag_question' 0 %}"><div class="stack" id="checkbody"></div></dialog>
+{% if ai %}<dialog class="sheet" id="ask" aria-labelledby="ask-t" data-url="{% url 'ask' m.pk %}">
+  <div class="row"><h2 class="grow" id="ask-t">Ask Korongo</h2><button class="ico" data-close aria-label="Close">✕</button></div>
+  <p class="small mute">He can see page <b id="askpage">1</b>. He's an AI and can be wrong, so check anything important. Questions go to Google, so leave out personal details.</p>
+  <div class="chat" id="chat" aria-live="polite"></div>
+  <div class="tabs" id="chips"><button class="btn ghost sm">Explain this page simply</button><button class="btn ghost sm">Work an example</button><button class="btn ghost sm">Where does this formula come from?</button></div>
+  <form class="row" id="askform"><input name="q" maxlength="600" placeholder="What's confusing you?" aria-label="Your question" autocomplete="off"><button class="btn sm">Ask</button></form>
+  <p class="small mute"><span id="asksleft">{{ asks_left }}</span> questions left today</p></dialog>{% endif %}
 </div>{% endblock %}
-{% block scripts %}<script src="{% static 'js/timer.js' %}"></script>
+{% block scripts %}{% include "partials/math.html" %}<script src="{% static 'js/study.js' %}"></script><script src="{% static 'js/timer.js' %}"></script>
 <script type="module" src="{% static 'js/reader.js' %}" id="reader" data-pdf="{% static 'vendor/pdfjs/pdf.min.mjs' %}" data-worker="{% static 'vendor/pdfjs/pdf.worker.min.mjs' %}" data-fonts="{{ request.scheme }}://{{ request.get_host }}{% get_static_prefix %}vendor/pdfjs/standard_fonts/" data-page="{{ p.page }}"></script>{% endblock %}

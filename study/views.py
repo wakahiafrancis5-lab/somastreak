@@ -1,5 +1,7 @@
+import json
 import logging
 import random
+from datetime import timedelta
 from pathlib import Path
 
 from django.conf import settings
@@ -14,13 +16,13 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from rooms.models import Room
+from rooms.models import Challenge, Room
 
-from . import game, services
+from . import ai, checkpoints, game, pages, services
 from .convert import OFFICE, VERSION, ConversionError, to_pdf
 from .forms import CourseFields, ExamForm, QuestionForm, UploadForm, fingerprint
-from .models import Course, Exam, Material, MaterialFile, MaterialProgress, Question, clean_code
-from .remarks import POSTED, READER, remark
+from .models import Checkpoint, Course, Exam, Material, MaterialFile, MaterialProgress, Question, clean_code
+from .remarks import POSTED, READER, remark, say
 
 log = logging.getLogger(__name__)
 
@@ -64,6 +66,8 @@ def home(request):
         "log": log, "remark": remark(request.session, u, log, exams[0] if exams else None), "resume": resume,
         "quests": services.quests_for(u, log), "exams": exams, "exam_form": ExamForm(u), "nudges": nudges,
         "courses": _with_progress(u, u.courses.all()), "rooms": Room.objects.filter(pk__in=u.rooms.all()).annotate(n=Count("members")),
+        "challenges": Challenge.objects.filter(room__members=u, settled=False, ends__gt=timezone.now()).exclude(
+            entries__in=u.challenge_entries.filter(finished__isnull=False)).select_related("room", "creator").distinct()[:4],
         "week": services.heatmap(u, 1)[0], "tomorrow_goal": u.goal_minutes if u.goal_minutes != log.goal_minutes else None,
     })
 
@@ -129,7 +133,7 @@ def unit(request, pk):
         m.shift = [0, 1, 2, 1, 0, -1, -2, -1][i % 8]
     return render(request, "study/unit.html", {
         "c": c, "mats": mats, "kinds": kinds, "kind": kind, "total": sum(counts.values()), "enrolled": request.user.courses.filter(pk=pk).exists(),
-        "n_questions": c.questions.count(), "classmates": c.students.count()})
+        "n_questions": c.questions.filter(hidden=False).count(), "classmates": c.students.count()})
 
 
 # ---------- materials ----------
@@ -278,9 +282,11 @@ def read(request, pk):
     p, _ = MaterialProgress.objects.get_or_create(user=request.user, material=m)
     celebrate(request, services.record(request.user, "opened", item=m.pk))
     return render(request, "study/read.html", {
-        "m": m, "p": p, "files": m.files.all(), "lines": READER,
+        "m": m, "p": p, "files": m.files.all(), "lines": READER, "ai": ai.enabled(), "asks_left": checkpoints.asks_left(request.user),
+        "checks": checkpoints.overview(request.user, m),
+        "can_check": checkpoints.available(m),
         "thanked": m.thanks.filter(pk=request.user.pk).exists(),
-        "beat": settings.BEAT_SECONDS, "idle": settings.IDLE_SECONDS})
+        "beat": settings.BEAT_SECONDS, "idle": settings.IDLE_SECONDS, "every": settings.CHECK_EVERY})
 
 
 @login_required
@@ -339,18 +345,106 @@ def material_action(request, pk, action):
 @require_POST
 def beat(request):
     mid = int_or(request.POST.get("material"))
-    page, pages = int_or(request.POST.get("page")), int_or(request.POST.get("pages"))
-    if mid and page and pages and 1 <= page <= pages <= 5000:
-        MaterialProgress.objects.filter(user=request.user, material=mid).update(page=page, pages=pages)
-    return JsonResponse(services.beat(
-        request.user, material=mid, start=request.POST.get("start") == "1", stop=request.POST.get("stop") == "1"))
+    out = services.beat(request.user, material=mid, start=request.POST.get("start") == "1", stop=request.POST.get("stop") == "1")
+    gained = out.pop("gained")
+    if mid:
+        try:
+            seen = json.loads(request.POST.get("seen") or "{}")
+        except ValueError:
+            seen = {}
+        out.update(checkpoints.track(request.user, mid, seen, int_or(request.POST.get("page"), 0), int_or(request.POST.get("pages"), 0), gained))
+    return JsonResponse(out)
+
+
+# ---------- checkpoints and the AI helper ----------
+def _material(request, pk):
+    return get_object_or_404(Material.objects.visible_to(request.user).select_related("course"), pk=pk)
+
+
+def _range(m, block):
+    ranges = pages.blocks(checkpoints.total_pages(m))
+    if block >= len(ranges):
+        raise Http404
+    return ranges[block]
+
+
+@login_required
+@require_POST
+def cook(request, pk, block):
+    m = _material(request, pk)
+    _range(m, block)
+    return JsonResponse({"state": checkpoints.cook(m, block)})
+
+
+@login_required
+@require_POST
+def checkpoint(request, pk, block):
+    m = _material(request, pk)
+    a, b = _range(m, block)
+    state = checkpoints.cook(m, block)
+    if state == "cooking":
+        return JsonResponse({"state": state})
+    c, qs = checkpoints.open_round(request.user, m, block)
+    if not qs:
+        return JsonResponse({"state": "none"})
+    return JsonResponse({
+        "state": "ready", "id": c.pk, "a": a, "b": b, "intro": say(request.session, "check_intro", name=request.user.first, a=a, b=b)["text"],
+        "questions": [{"id": q.pk, "text": q.text, "ai": q.ai, "options": random.sample(q.options, len(q.options))} for q in qs]})
+
+
+@login_required
+@require_POST
+def run_away(request, pk, block):
+    m = _material(request, pk)
+    a, b = _range(m, block)
+    c, _ = Checkpoint.objects.get_or_create(user=request.user, material=m, block=block)
+    c.ran = min(c.ran + 1, 999)
+    c.save(update_fields=["ran"])
+    return JsonResponse(say(request.session, "check_run_again" if c.ran > 1 else "check_run", name=request.user.first, ran=c.ran, a=a, b=b))
+
+
+@login_required
+def ask(request, pk):
+    m, u = _material(request, pk), request.user
+    if request.method != "POST":
+        old = reversed(u.asks.filter(material=m)[:8])
+        return JsonResponse({"log": [{"q": x.question, "a": x.answer, "page": x.page} for x in old], "left": checkpoints.asks_left(u)})
+    q = " ".join(request.POST.get("q", "").split())[:600]
+    page = int_or(request.POST.get("page"), 1)
+    if not q:
+        return HttpResponseBadRequest()
+    if not checkpoints.asks_left(u):
+        return JsonResponse({"error": say(request.session, "ask_none_left")["text"], "left": 0})
+    recent = reversed(u.asks.filter(material=m, created__gte=timezone.now() - timedelta(hours=2))[:3])
+    try:
+        parts = pages.page_parts(m, page, page)
+        a = ai.help_with(parts, f"{m.course.code} {m.title}", page, q, [(x.question, x.answer) for x in recent])
+    except ai.AIError as e:
+        bucket = "ask_quota" if e.kind == "quota" else "ask_busy"
+        return JsonResponse({"error": say(request.session, bucket)["text"], "left": checkpoints.asks_left(u)})
+    except Exception:
+        log.exception("Couldn't open the page for the AI helper")
+        return JsonResponse({"error": "I can't open that page. Try the one next to it.", "left": checkpoints.asks_left(u)})
+    u.asks.create(material=m, page=max(1, min(page, 5000)), question=q, answer=a)
+    return JsonResponse({"answer": a, "left": checkpoints.asks_left(u)})
+
+
+@login_required
+@require_POST
+def flag_question(request, pk):
+    """Two students saying a question is wrong hides it until an admin looks."""
+    q = get_object_or_404(Question, pk=pk)
+    q.flags.add(request.user)
+    if q.flags.count() >= 2 or q.author_id == request.user.pk:
+        Question.objects.filter(pk=pk).update(hidden=True)
+    return JsonResponse({"ok": True})
 
 
 # ---------- quiz ----------
 @login_required
 def quiz(request, pk):
     c = get_object_or_404(Course, pk=pk)
-    ids = list(c.questions.values_list("pk", flat=True))
+    ids = list(c.questions.filter(hidden=False).values_list("pk", flat=True))
     qs = list(Question.objects.filter(pk__in=random.sample(ids, min(5, len(ids)))))
     random.shuffle(qs)
     for q in qs:
@@ -370,7 +464,17 @@ def answer(request, pk):
     if ok:
         earns = services.today_log(request.user).quiz_correct < game.QUIZ_DAILY_XP_CAP
         ev = services.record(request.user, "quiz_correct", game.XP_QUIZ if earns else 0)
-    return JsonResponse({"ok": ok, "correct": q.correct, "why": q.why, "events": ev})
+    out = {"ok": ok, "correct": q.correct, "why": q.why, "events": ev}
+    if cid := int_or(request.POST.get("checkpoint")):
+        r, more = checkpoints.mark(request.user, cid, q, ok)
+        if r:
+            c = Checkpoint.objects.select_related("material").get(pk=cid)
+            a, b = _range(c.material, c.block)
+            bucket = "check_perfect" if r["score"] == r["total"] else "check_pass" if r["passed"] else "check_fail"
+            line = say(request.session, bucket, name=request.user.first, a=a, b=b, score=r["score"], total=r["total"])
+            out["result"] = {**r, **line, "a": a, "b": b, "block": c.block}
+            out["events"] = ev + more
+    return JsonResponse(out)
 
 
 @login_required

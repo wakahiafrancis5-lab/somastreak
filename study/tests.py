@@ -17,14 +17,14 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import User
-from rooms.models import Pact, PactMember, Room
+from rooms.models import Challenge, Pact, PactMember, Room
 from rooms.services import month_report, scoreboard
-from study import services
+from study import ai, checkpoints, pages, services
 from study.remarks import LINES, say
 from study.convert import ConversionError, find_soffice
 from study.metafile import SYMBOL, draw_emf, draw_wmf, redraw
 from study.officefix import redraw_formulas
-from study.models import Course, DayLog, Material, MaterialFile, Question, clean_code, clean_title
+from study.models import Checkpoint, Course, DayLog, Material, MaterialFile, MaterialProgress, Question, clean_code, clean_title
 
 MEDIA = tempfile.mkdtemp()
 NOW = timezone.now
@@ -366,7 +366,7 @@ class SiteTests(TestCase):
         self.assertTemplateUsed(self.client.get(url), "accounts/locked.html")
 
     def test_lines_do_not_repeat(self):
-        words = dict.fromkeys("name left goal streak day gone unit days them price short".split(), "x")
+        words = dict.fromkeys("name left goal streak day gone unit days them price short a b ran score total".split(), "x")
         for bucket, lines in LINES.items():
             s, heard = {}, []
             for _ in range(3 * len(lines)):
@@ -528,3 +528,185 @@ class FormulaTests(unittest.TestCase):
                 self.assertEqual(redraw_formulas(p, "ppt"), 0)
             self.assertEqual(p.read_bytes(), b"not a real file")
         self.assertEqual(SYMBOL[0x6D][0], 0x3BC)
+
+
+def real_pdf(n):
+    from pypdf import PdfWriter
+    w, b = PdfWriter(), io.BytesIO()
+    for _ in range(n):
+        w.add_blank_page(200, 200)
+    w.write(b)
+    return SimpleUploadedFile("n.pdf", b.getvalue())
+
+
+def ai_rows(n=6):
+    return [{"page": i % 5 + 1, "text": f"What is $x$ number {i}?", "options": ["right", "b", "c", "d"], "correct": 0, "why": "Because."} for i in range(n)]
+
+
+@override_settings(MEDIA_ROOT=MEDIA, GEMINI_API_KEY="k")
+class CheckpointTests(TestCase):
+    def setUp(self):
+        self.u, self.v = student("U/1", "Uma One"), student("V/1", "Vic Two")
+        self.c = Course.objects.get(code="CPE 312")
+        self.m = Material.objects.create(course=self.c, title="Head loss", uploader=self.u)
+        MaterialFile.objects.create(material=self.m, mime="application/pdf", file=real_pdf(12))
+        self.p = MaterialProgress.objects.create(user=self.u, material=self.m)
+        self.client.force_login(self.u)
+
+    def check(self, block=0):
+        return self.client.post(reverse("checkpoint", args=[self.m.pk, block])).json()
+
+    def answer(self, d, picks):
+        for q, right in zip(d["questions"], picks):
+            r = self.client.post(reverse("answer", args=[q["id"]]), {"pick": "a" if right else "b", "checkpoint": d["id"]}).json()
+        return r["result"]
+
+    def test_blocks_and_page_cutting(self):
+        self.assertEqual(pages.blocks(12), [(1, 5), (6, 12)])
+        self.assertEqual(pages.blocks(13), [(1, 5), (6, 10), (11, 13)])
+        self.assertEqual((pages.blocks(2), pages.blocks(0)), ([(1, 2)], []))
+        import base64
+
+        from pypdf import PdfReader
+        part = pages.page_parts(self.m, 6, 12)[0]["inlineData"]
+        self.assertEqual(len(PdfReader(io.BytesIO(base64.b64decode(part["data"]))).pages), 7)
+
+    def test_only_pages_really_read_count(self):
+        t = lambda seen, page, gained: checkpoints.track(self.u, self.m.pk, seen, page, 12, gained)  # noqa: E731
+        self.assertEqual(t({"1": 9999, "2": 9999}, 2, 15)["read"], 1)  # the server's clock is the limit
+        self.assertNotIn("due", t({"3": 12}, 3, 12))
+        t({"2": 12}, 3, 12)
+        self.assertEqual(t({"4": 12}, 4, 12).get("due"), None)
+        self.assertEqual(t({"6": 3}, 6, 3)["due"], 0)
+        Checkpoint.objects.create(user=self.u, material=self.m, block=0)
+        self.assertNotIn("due", t({"6": 3}, 6, 3))  # never nags twice about the same pages
+
+    def test_questions_are_made_once_and_shared(self):
+        with patch("study.ai.write_questions", return_value=ai_rows()) as w:
+            d = self.check()
+            self.assertEqual((d["state"], len(d["questions"])), ("ready", 3))
+            self.assertNotIn("correct", d["questions"][0])
+            self.client.force_login(self.v)
+            self.check()
+        self.assertEqual(w.call_count, 1)
+
+    def test_fail_then_pass(self):
+        with patch("study.ai.write_questions", return_value=ai_rows()):
+            d = self.check()
+        first = {q["id"] for q in d["questions"]}
+        r = self.answer(d, [True, False, False])
+        self.assertEqual((r["passed"], r["score"], r["a"], r["b"]), (False, 1, 1, 5))
+        self.u.refresh_from_db()
+        xp = self.u.xp
+        d = self.check()
+        self.assertTrue({q["id"] for q in d["questions"]} - first)  # new questions come before old ones
+        self.assertTrue(self.answer(d, [True, True, False])["passed"])
+        self.u.refresh_from_db()
+        self.assertGreaterEqual(self.u.xp - xp, 14)
+
+    def test_an_answer_counts_once(self):
+        with patch("study.ai.write_questions", return_value=ai_rows()):
+            d = self.check()
+        q = d["questions"][0]["id"]
+        for pick in ("b", "a"):
+            self.client.post(reverse("answer", args=[q]), {"pick": pick, "checkpoint": d["id"]})
+        self.assertIs(Checkpoint.objects.get().answers[str(q)], False)
+
+    def test_running_away_is_remembered(self):
+        for _ in range(2):
+            r = self.client.post(reverse("run_away", args=[self.m.pk, 0])).json()
+        self.assertTrue(r["text"])
+        self.assertEqual(Checkpoint.objects.get().ran, 2)
+
+    def test_without_ai(self):
+        with patch("study.ai.write_questions", side_effect=ai.AIError("quota")):
+            self.assertEqual(self.check()["state"], "none")
+        with override_settings(GEMINI_API_KEY=""):
+            self.assertNotContains(self.client.get(reverse("read", args=[self.m.pk])), "askopen")
+            for i in range(3):
+                Question.objects.create(course=self.c, text=f"Q{i}?", a="1", b="2", correct="a")
+            self.assertEqual(len(self.check()["questions"]), 3)
+
+    def test_two_flags_hide_a_question(self):
+        q = Question.objects.create(course=self.c, text="Bad?", a="1", b="2", correct="a", ai=True)
+        for u in (self.u, self.u, self.v):
+            q.refresh_from_db()
+            self.assertFalse(q.hidden)
+            self.client.force_login(u)
+            self.client.post(reverse("flag_question", args=[q.pk]))
+        q.refresh_from_db()
+        self.assertTrue(q.hidden)
+
+    def test_ask_has_a_limit_and_a_memory(self):
+        url = reverse("ask", args=[self.m.pk])
+        with override_settings(ASK_PER_DAY=2), patch("study.ai.ask", return_value="Because $f$.") as a:
+            for left in (1, 0):
+                self.assertEqual(self.client.post(url, {"q": "why?", "page": 3}).json()["left"], left)
+            self.assertEqual(a.call_args.args[2], [("why?", "Because $f$.")])
+            self.assertIn("error", self.client.post(url, {"q": "again?", "page": 3}).json())
+            self.assertEqual(a.call_count, 2)
+        self.assertEqual(len(self.client.get(url).json()["log"]), 2)
+        self.client.force_login(self.v)
+        self.assertEqual(self.client.get(url).json()["log"], [])  # private to the student
+        with patch("study.ai.ask", side_effect=ai.AIError("quota")):
+            r = self.client.post(url, {"q": "why?", "page": 3}).json()
+        self.assertEqual(r["left"], 15)  # a failed question costs nothing
+
+    def test_next_model_when_one_is_used_up(self):
+        import urllib.error
+        calls = []
+
+        def post(model, body, timeout):
+            calls.append(model)
+            if len(calls) < 3:
+                raise urllib.error.HTTPError("u", 429 if calls[1:] else 404, "x", {}, io.BytesIO(b"no"))
+            return {"candidates": [{"content": {"parts": [{"text": "hidden", "thought": True}, {"text": "hi"}]}}]}
+        with patch("study.ai._post", post), self.assertLogs("study.ai"):
+            self.assertEqual(ai.ask([{"text": "x"}], "s"), "hi")
+        self.assertEqual(len(set(calls)), 3)
+
+    def test_formulas_survive_sloppy_json(self):
+        raw = r'{"questions":[{"page":1,"text":"Find $\frac{a}{b} \times \mu$ now","options":["1","2","3","4"],"correct":1,"why":"$\beta$"},{"page":1,"text":"Bad one here","options":["1","1","3","4"],"correct":1,"why":""}]}'
+        with patch("study.ai.ask", return_value="```json\n" + raw + "\n```"):
+            rows = ai.write_questions([], "t")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0]["text"], rows[0]["why"]), (r"Find $\frac{a}{b} \times \mu$ now", r"$\beta$"))
+
+    def test_room_challenge(self):
+        w = student("W/1", "Wes Three")
+        out = student("O/1", "Outsider")
+        r = Room.objects.create(name="R", owner=self.u)
+        r.members.set([self.u, self.v, w])
+        with patch("study.ai.write_questions", return_value=ai_rows()):
+            res = self.client.post(reverse("new_challenge", args=[r.pk]), {"source": f"m-{self.m.pk}", "count": 5, "hours": 24})
+        ch = Challenge.objects.get()
+        url = reverse("challenge", args=[ch.pk])
+        self.assertRedirects(res, url)
+        self.client.force_login(out)
+        self.assertEqual(self.client.get(url).status_code, 404)
+
+        def play(user, right):
+            self.client.force_login(user)
+            self.client.post(url)
+            for i, q in enumerate(ch.questions):
+                for pick in ("a" if i < right else "b", "a"):  # the second try must not count
+                    self.client.post(reverse("challenge_answer", args=[ch.pk, q]), {"pick": pick})
+            return self.client.get(url)
+
+        coins = {u.pk: User.objects.get(pk=u.pk).coins for u in (self.u, self.v)}
+        self.assertContains(play(self.u, 2), "2/5")
+        self.client.force_login(self.v)
+        self.assertNotContains(self.client.get(url), "2/5")  # covered until you play
+        self.assertContains(self.client.get(reverse("home")), "challenged")
+        self.assertContains(play(self.v, 4), "4/5")
+        ch.refresh_from_db()
+        self.assertFalse(ch.settled)
+        Challenge.objects.update(ends=NOW() - timedelta(minutes=1))
+        self.client.get(url)
+        page = self.client.get(reverse("room", args=[r.pk]))
+        self.assertContains(page, "Vic Two wins")
+        ch.refresh_from_db()
+        self.assertEqual(ch.winner, self.v)
+        self.assertGreaterEqual(User.objects.get(pk=self.v.pk).coins - coins[self.v.pk], 20)
+        self.client.force_login(w)
+        self.assertEqual(self.client.post(reverse("challenge_answer", args=[ch.pk, ch.questions[0]]), {"pick": "a"}).status_code, 409)

@@ -1,8 +1,8 @@
 {% extends "base.html" %}{% load static soma %}{% block title %}{{ c.code }} quiz{% endblock %}
 {% block content %}<div class="quiz">
 <div class="row"><a class="ico" href="{% url 'unit' c.pk %}" aria-label="Quit quiz">✕</a><div class="bar"><i id="qbar" style="width:0"></i></div><span class="timer paused" id="timer" title="Studied today">0:00:00</span></div>
-{% for q in qs %}<section data-q="{% url 'answer' q.pk %}" class="stack" hidden><h1>{{ q.text }}</h1><div>{% for k,v in q.shuffled %}<button class="choice" data-k="{{ k }}">{{ v }}</button>{% endfor %}</div><div class="fb stack tight" aria-live="polite" hidden><h2></h2><p></p><button class="btn green">Next</button></div></section>
+{% for q in qs %}<section data-q="{% url 'answer' q.pk %}" class="stack" hidden><h1 data-rich>{{ q.text }}</h1><div>{% for k,v in q.shuffled %}<button class="choice" data-k="{{ k }}" data-rich>{{ v }}</button>{% endfor %}</div><div class="fb stack tight" aria-live="polite" hidden><h2></h2><p></p><button class="btn green">Next</button><button class="link" data-flag="{% url 'flag_question' q.pk %}">This question is wrong</button></div></section>
 {% empty %}<div class="empty"><p>No questions yet.</p><a class="btn" href="{% url 'add_question' c.pk %}">Write the first one</a></div>{% endfor %}
 <section id="end" hidden class="stack" style="justify-items:center;text-align:center">{% korongo "happy" request.user.hat request.user.color "end" %}<h1></h1><p class="mute"></p><div class="row wrap"><a class="btn" href="{% url 'quiz' c.pk %}">Again</a><a class="btn ghost" href="{% url 'unit' c.pk %}">Back to {{ c.code }}</a></div></section>
 </div>{% include "study/timer.html" with material="" %}{% endblock %}
-{% block scripts %}<script src="{% static 'js/timer.js' %}"></script><script src="{% static 'js/quiz.js' %}"></script>{% endblock %}
+{% block scripts %}{% include "partials/math.html" %}<script src="{% static 'js/timer.js' %}"></script><script src="{% static 'js/quiz.js' %}"></script>{% endblock %}

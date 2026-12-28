@@ -64,7 +64,7 @@
     if (f.dataset.confirm && !confirm(f.dataset.confirm)) return ev.preventDefault();
     if ("once" in f.dataset) {
       const b = $("button", f);
-      setTimeout(() => { b.disabled = true; b.textContent = "Uploading…"; });
+      setTimeout(() => { b.disabled = true; b.textContent = f.dataset.once || "One moment…"; });
     }
   });
   $$("[data-end]").forEach((e) => (e.scrollLeft = e.scrollWidth));

@@ -79,3 +79,42 @@ class Nudge(models.Model):
     class Meta:
         ordering = ["-pk"]
         constraints = [models.UniqueConstraint(fields=["sender", "to", "date"], name="one_nudge_a_day")]
+
+
+class Challenge(models.Model):
+    """The same questions for the whole room, answered before a deadline."""
+
+    room = models.ForeignKey(Room, on_delete=models.CASCADE, related_name="challenges")
+    creator = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name="+")
+    title = models.CharField(max_length=160)
+    questions = models.JSONField(default=list)  # question ids, in order
+    created = models.DateTimeField(auto_now_add=True)
+    ends = models.DateTimeField()
+    settled = models.BooleanField(default=False)
+    winner = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+
+    class Meta:
+        ordering = ["-pk"]
+
+    @property
+    def open(self):
+        return not self.settled and timezone.now() < self.ends
+
+
+class ChallengeEntry(models.Model):
+    challenge = models.ForeignKey(Challenge, on_delete=models.CASCADE, related_name="entries")
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="challenge_entries")
+    answers = models.JSONField(default=dict, blank=True)  # {"question id": true or false}
+    started = models.DateTimeField(auto_now_add=True)
+    finished = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["challenge", "user"], name="one_challenge_entry")]
+
+    @property
+    def score(self):
+        return sum(1 for v in self.answers.values() if v)
+
+    @property
+    def seconds(self):
+        return int((self.finished - self.started).total_seconds()) if self.finished else 0

@@ -75,8 +75,11 @@ class MaterialAdmin(admin.ModelAdmin):
 
 @admin.register(Question)
 class QuestionAdmin(admin.ModelAdmin):
-    list_display = ("text", "course", "correct", "author")
-    list_filter = ("course",)
+    list_display = ("text", "course", "material", "page", "correct", "ai", "hidden", "author")
+    list_editable = ("hidden",)
+    list_filter = ("hidden", "ai", "course")
+    exclude = ("flags",)
+    raw_id_fields = ("material", "author")
     search_fields = ("text",)
 
 

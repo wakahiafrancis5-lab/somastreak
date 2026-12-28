@@ -3,3 +3,4 @@ whitenoise>=6.7
 dj-database-url>=2.2
 fonttools>=4.50
 olefile>=0.47
+pypdf>=5

@@ -199,7 +199,7 @@ def beat(user, material=None, start=False, stop=False, now=None):
                 ev += _quests(u, log) + _badges(u, log)
             ev += _level(u, before)
         _save(u, log)
-    return {"seconds": log.seconds, "goal": log.goal_seconds, "done": bool(log.completed_at),
+    return {"gained": gained, "seconds": log.seconds, "goal": log.goal_seconds, "done": bool(log.completed_at),
             "streak": u.live_streak, "xp": u.xp, "coins": u.coins, "events": ev}
 
 

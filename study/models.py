@@ -103,6 +103,7 @@ class MaterialFile(models.Model):
     mime = models.CharField(max_length=20)
     sha = models.CharField(max_length=64, blank=True, db_index=True, editable=False)
     converter = models.PositiveSmallIntegerField(default=0, editable=False)
+    pages = models.PositiveSmallIntegerField(default=0, editable=False)  # 0 = not counted yet
     order = models.PositiveSmallIntegerField(default=0)
 
     class Meta:
@@ -154,6 +155,7 @@ class MaterialProgress(models.Model):
     pages = models.PositiveIntegerField(default=0)
     done = models.BooleanField(default=False)
     rewarded = models.BooleanField(default=False)
+    page_seconds = models.JSONField(default=dict, blank=True)  # {"7": 42}: how long each page was on screen
     updated = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -162,18 +164,31 @@ class MaterialProgress(models.Model):
 
     @property
     def percent(self):
-        return 100 if self.done else (min(99, int(100 * self.page / self.pages)) if self.pages else 0)
+        if self.done or not self.pages:
+            return 100 if self.done else 0
+        far = len(self.pages_read) if self.page_seconds else self.page
+        return min(99, int(100 * far / self.pages))
+
+    @property
+    def pages_read(self):
+        return {int(k) for k, v in self.page_seconds.items() if v >= settings.PAGE_READ_SECONDS}
 
 
 class Question(models.Model):
     course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name="questions")
-    text = models.CharField(max_length=400)
-    a = models.CharField(max_length=200)
-    b = models.CharField(max_length=200)
-    c = models.CharField(max_length=200, blank=True)
-    d = models.CharField(max_length=200, blank=True)
+    material = models.ForeignKey(Material, null=True, blank=True, on_delete=models.SET_NULL, related_name="questions")
+    block = models.PositiveSmallIntegerField(null=True, blank=True, editable=False)
+    page = models.PositiveSmallIntegerField(null=True, blank=True)
+    ai = models.BooleanField("written by AI", default=False)
+    hidden = models.BooleanField(default=False)
+    flags = models.ManyToManyField(User, blank=True, related_name="+")
+    text = models.CharField(max_length=700)
+    a = models.CharField(max_length=300)
+    b = models.CharField(max_length=300)
+    c = models.CharField(max_length=300, blank=True)
+    d = models.CharField(max_length=300, blank=True)
     correct = models.CharField(max_length=1, choices=[(x, x.upper()) for x in "abcd"])
-    why = models.CharField("explanation", max_length=400, blank=True)
+    why = models.CharField("explanation", max_length=900, blank=True)
     author = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
 
     def __str__(self):
@@ -192,3 +207,45 @@ class Exam(models.Model):
 
     class Meta:
         ordering = ["date"]
+
+
+class PageSet(models.Model):
+    """AI questions for one block of pages. Made once, then shared by everyone who reads those pages."""
+
+    material = models.ForeignKey(Material, on_delete=models.CASCADE, related_name="page_sets")
+    block = models.PositiveSmallIntegerField()
+    state = models.CharField(max_length=8, default="new")  # new, cooking, ready, failed
+    updated = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["material", "block"], name="one_set_per_block")]
+
+
+class Checkpoint(models.Model):
+    """One student's quiz on one block of pages."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="checkpoints")
+    material = models.ForeignKey(Material, on_delete=models.CASCADE, related_name="checkpoints")
+    block = models.PositiveSmallIntegerField()
+    answers = models.JSONField(default=dict, blank=True)  # this round: {"question id": null, true or false}
+    seen = models.JSONField(default=list, blank=True)
+    tries = models.PositiveSmallIntegerField(default=0)
+    ran = models.PositiveSmallIntegerField(default=0)
+    passed = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user", "material", "block"], name="one_checkpoint_each")]
+
+
+class AskLog(models.Model):
+    """Questions put to the AI helper. Private to the student; also used for the daily limit."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="asks")
+    material = models.ForeignKey(Material, on_delete=models.CASCADE, related_name="+")
+    page = models.PositiveSmallIntegerField(default=1)
+    question = models.CharField(max_length=600)
+    answer = models.TextField()
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-pk"]

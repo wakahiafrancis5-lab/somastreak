@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% load static %}{% block title %}Challenge · {{ APP_NAME }}{% endblock %}
+{% block content %}<div class="quiz" data-done="{% url 'challenge' c.pk %}" data-offset="{{ done }}">
+<div class="row"><a class="ico" href="{% url 'room' c.room_id %}" aria-label="Leave for now">✕</a><div class="bar"><i id="qbar" style="width:{% widthratio done total 100 %}%"></i></div><span class="small mute">{{ c.room.name }}</span></div>
+{% for q in qs %}<section data-q="{% url 'challenge_answer' c.pk q.pk %}" class="stack" hidden><h1 data-rich>{{ q.text }}</h1><div>{% for k,v in q.shuffled %}<button class="choice" data-k="{{ k }}" data-rich>{{ v }}</button>{% endfor %}</div><div class="fb stack tight" aria-live="polite" hidden><h2></h2><p></p><button class="btn green">Next</button><button class="link" data-flag="{% url 'flag_question' q.pk %}">This question is wrong</button></div></section>{% endfor %}
+<section id="end" hidden><h1></h1><p></p></section></div>{% endblock %}
+{% block scripts %}{% include "partials/math.html" %}<script src="{% static 'js/quiz.js' %}"></script>{% endblock %}

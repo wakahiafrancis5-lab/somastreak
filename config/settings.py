@@ -166,4 +166,12 @@ MAX_FILES_PER_MATERIAL = 100 # per post
 BEAT_SECONDS = 15        # how often the reader pings the server
 BEAT_MAX_GAP = 45        # a longer silence than this earns nothing
 IDLE_SECONDS = 300       # no scroll/tap/key for this long pauses the timer
+CHECK_EVERY = 5          # pages between checkpoints in the reader
+PAGE_READ_SECONDS = 10   # a page counts as read after this long on screen
+
+# The AI helper. Everything works without a key: "Ask" hides and quizzes use questions written by students.
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+# Tried in order, so a retired or used-up model doesn't break the app.
+GEMINI_MODELS = _list("GEMINI_MODELS", "gemini-flash-latest,gemini-flash-lite-latest,gemini-3.5-flash-lite,gemini-3.1-flash-lite")
+ASK_PER_DAY = int(os.environ.get("ASK_PER_DAY", "15"))  # questions per student
 REPORTS_TO_HIDE = 3      # reports from this many students hide a material until admin review

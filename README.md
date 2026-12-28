@@ -36,6 +36,9 @@ python manage.py runserver
 | Bets | Everyone joins before the start date. Each day needs your own goal **and** the bet's minimum minutes. Break it and you owe the stake, shared among survivors. The app only keeps score; no money moves through it. Someone else in the bet confirms payment. |
 | Posting | Type a course code and title, then pick many files. `cpe324` and `CPE-324` land on the same shelf. A new code opens a new shelf. The first title for a code wins; an admin can edit it. The same file is never stored twice on one shelf. |
 | Formulas | Equation Editor and MathType formulas are redrawn as exact shapes before converting (`study/metafile.py`, `study/officefix.py`). Post an old PowerPoint again to refresh its formulas. |
+| Checkpoints | A page counts as read after 10 seconds on screen. After about 5 pages, 3 questions pop up; 2 right passes. Failing or running away gets a remark. Questions come from the pages themselves (Gemini) or from students if there is no key. |
+| Ask Korongo | Sends the page being read and the question to Gemini. 15 a day each. See DEPLOY.md for the free key. |
+| Room challenges | Same questions for the whole room before a deadline. One answer each, faster wins ties, winner gets 20 coins. |
 | Who sees progress | You, and anyone who shares a study room with you. Everyone else sees only your name, unless they pay 100 coins to peek until midnight (`PEEK_PRICE`). |
 | Uploads | PDF, PowerPoint, Word, JPG, PNG, WebP, up to 50 MB each. PowerPoint and Word become PDFs on the server through LibreOffice (`study/convert.py`), one at a time. Photos are shrunk in the browser first. Only logged-in users can open them. Three reports hide a material until an admin clears it. |
 
@@ -43,6 +46,7 @@ python manage.py runserver
 
 | Want to change | File |
 |---|---|
+| AI instructions and models | `study/ai.py`, `GEMINI_MODELS` |
 | Korongo's lines and tones | `study/remarks.py` |
 | XP, coins, quests, badges, shop, nudges | `study/game.py` |
 | Colours and style | top of `static/css/app.css` |

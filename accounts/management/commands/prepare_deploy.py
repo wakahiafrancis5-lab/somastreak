@@ -9,6 +9,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
 
 from accounts.models import User, clean_reg
+from study import ai
 from study.convert import find_soffice
 from study.metafile import Unsupported, _outline
 
@@ -28,7 +29,18 @@ class Command(BaseCommand):
         except Unsupported:
             state = "NOT READY (Liberation and DejaVu fonts are missing)"
         self.stdout.write(f"Formula drawing: {state}")
+        self.stdout.write(f"AI helper: {self.ai_state()}")
         self.first_admin()
+
+    def ai_state(self):
+        if not ai.enabled():
+            return "off (no GEMINI_API_KEY)"
+        try:
+            ai.ask([{"text": "Reply with the word ready."}], "Be brief.", timeout=15)
+            return "ready"
+        except ai.AIError as e:
+            return {"off": "KEY REFUSED. Check GEMINI_API_KEY", "quota": "key works, but today's free quota is used up"}.get(
+                e.kind, "no answer right now. The site still works")
 
     def lock_tables(self):
         """

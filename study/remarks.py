@@ -240,6 +240,99 @@ LINES = {
     ],
 }
 
+LINES.update({
+    # ---------- checkpoints in the reader ----------
+    "check_intro": [
+        ("dry", "Pages {a} to {b}. You looked at them. Did they look back? Let's find out."),
+        ("drama", "HALT! Nobody passes page {b} without answering to me."),
+        ("coach", "Quick check on pages {a} to {b}. No scrolling back. I'm watching."),
+        ("hype", "Quiz time! You read it, now show off!"),
+        ("auntie", "You've been nodding at that page. Tell me what it said."),
+        ("soft", "Small check, no marks, nobody else sees it. Just you and pages {a} to {b}."),
+    ],
+    "check_run": [
+        ("dry", "You're running again, {name}. Failure is slower than you think. It'll catch up."),
+        ("drama", "AND THEY'RE OFF! {name} has left the building, the quiz and all responsibility!"),
+        ("auntie", "Three small questions and you've remembered you left something on the stove."),
+        ("coach", "Fine. The exam won't have a 'not now' button."),
+        ("soft", "Okay, later then. I'll keep it warm for you."),
+        ("dry", "Bold of you to flee from multiple choice. The answer was literally on the screen."),
+        ("hype", "New personal best! Fastest exit of the semester!"),
+        ("drama", "The questions asked where you went. I had no words for them."),
+    ],
+    "check_run_again": [
+        ("dry", "Running again? At this point put it on your CV under 'athletics'."),
+        ("drama", "{ran} times! {ran} TIMES you've fled this quiz! It has feelings!"),
+        ("auntie", "This is escape number {ran}. Even the goats come back in the evening."),
+        ("coach", "{ran} escapes. Zero answers. Sit."),
+        ("soft", "You've dodged this {ran} times. Shall we just read the pages once more, together?"),
+        ("dry", "Usain Bolt trained less than this. {ran} runs and counting."),
+    ],
+    "check_fail": [
+        ("dry", "{score} out of {total}. You didn't read those pages. You met them briefly at a party."),
+        ("drama", "{score} out of {total}. Somewhere, a pipe just burst out of disappointment."),
+        ("auntie", "{score} out of {total}, {name}. And you were turning the pages so confidently."),
+        ("coach", "{score} out of {total}. Back to page {a}. Read it like it owes you money."),
+        ("soft", "{score} out of {total}. That's what this is for. Better here than in the exam room."),
+        ("dry", "{score} out of {total}. Guessing with your eyes closed gets about the same. I checked."),
+        ("drama", "{score} out of {total}! The notes have requested a transfer to another student!"),
+        ("auntie", "{score} out of {total}. I've told people you're my cousin. Fix this."),
+        ("coach", "{score} out of {total}. Pages {a} to {b}, once more, slowly. Then we fight again."),
+        ("hype", "{score} out of {total}! Terrible! But imagine the comeback story!"),
+    ],
+    "check_pass": [
+        ("dry", "{score} out of {total}. So you can read. I'll update the file."),
+        ("hype", "{score} out of {total}! Pages {a} to {b} belong to you now!"),
+        ("auntie", "{score} out of {total}. I knew it. I always knew it. Don't ask anyone else."),
+        ("coach", "{score} out of {total}. Good. Next pages."),
+        ("drama", "{score} out of {total}. The syllabus has begun to pack its bags."),
+        ("soft", "{score} out of {total}. That stuck because you slowed down. Keep that pace."),
+    ],
+    "check_perfect": [
+        ("dry", "All of them right. I had a very good insult ready. Wasted."),
+        ("hype", "PERFECT! Somebody call the dean! Not for a bad reason this time!"),
+        ("drama", "Flawless. I may cry. Storks don't cry. This is dust."),
+        ("auntie", "All correct! Come here, let me tell the neighbours."),
+        ("coach", "Clean sheet. Do it again on the next one."),
+    ],
+    # ---------- the AI helper ----------
+    "ask_none_left": [
+        ("dry", "That's all your questions for today. Even I need to sleep. Try a classmate."),
+        ("auntie", "You've finished today's questions. Go and disturb your study room."),
+        ("coach", "Out of questions until midnight. Read the page again, slowly."),
+    ],
+    "ask_busy": [
+        ("dry", "My brain is full right now. Try again in a minute."),
+        ("drama", "The whole campus is asking me things at once! Give me a minute!"),
+        ("coach", "Busy. One minute. Reread the page while you wait."),
+    ],
+    "ask_quota": [
+        ("dry", "I've used up my free thinking for now. It comes back tomorrow, or sooner."),
+        ("auntie", "Everyone finished my brain today. Ask your study room, or try later."),
+    ],
+})
+
+# Shown next to a name in a room challenge, so the whole room can enjoy it. {them} works here.
+CHALLENGE = {
+    "waiting": ["{them} is 'about to start'.", "{them} is stretching. Has been for a while.", "{them} saw this. {them} said nothing.",
+                "{them} is waiting for the right moment. It has passed.", "{them} is asking for the answers in another group."],
+    "ran": ["{them} ran. We only saw dust.", "{them} was last seen crossing the border.", "{them} chose peace. And zero marks.",
+            "{them} will say the network was bad.", "{them} is running again. Somebody check on them.",
+            "{them} didn't fail. {them} simply never arrived."],
+    "low": ["{them} answered with great confidence. Only confidence.", "{them} and the notes have never met.",
+            "{them} was guessing in alphabetical order.", "{them} brought vibes to a calculation.", "{them} needs the notes. And a hug."],
+    "mid": ["{them} did okay. The furniture also did okay.", "{them} passed the way matatus pass: dangerously.",
+            "{them} knew some of it. We won't ask which part."],
+    "high": ["{them} actually read. Suspicious.", "{them} is making the rest of you look bad.", "{them} should be marking these.",
+             "{them} came prepared. Rude."],
+}
+
+
+def about(kind, person, seed):
+    """The same line for everyone in the room, but a different one for each person and challenge."""
+    return random.Random(f"{seed}-{person.pk}-{kind}").choice(CHALLENGE[kind]).format(them=person.first)
+
+
 READER = {
     "start": ["Timer's running. So should your brain.", "Okay. Phone face down. Unless you're on it.",
               "Read slowly. The exam will not.", "We're live. Look clever.", "Page one. No turning back. Well, you can scroll.",

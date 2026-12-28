@@ -72,6 +72,7 @@ try {
     }
   }
   loading.remove();
+  dispatchEvent(new Event("pagesready"));
   if (+me.page > 1 && pages[me.page - 1]) pages[me.page - 1].el.scrollIntoView();
   track();
   addEventListener("scroll", track, { passive: true });
@@ -80,6 +81,8 @@ try {
   loading.textContent = "This file won't open. Refresh once. If it still fails, report it below.";
 }
 
+window.goToPage = (n) => pages[n - 1]?.el.scrollIntoView({ behavior: "smooth" });
+window.currentPage = () => current;
 function relayout() { const c = pages[current - 1]; pages.forEach((p) => { size(p); if (p.near) render(p); }); c?.el.scrollIntoView(); }
 document.getElementById("zin").onclick = () => { zoom = Math.min(3, zoom + 0.25); relayout(); };
 document.getElementById("zout").onclick = () => { zoom = Math.max(0.5, zoom - 0.25); relayout(); };

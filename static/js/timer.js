@@ -17,6 +17,7 @@
   let since = 0;                // when the current unconfirmed stretch began
   let running = false, sent = 0, lastMove = Date.now(), stretch = 0, halfSaid = base >= goal / 2;
   let page = 0, pages = 0, seq = 0, sayT;
+  let seen = {}, seenAt = 0;    // seconds each page was on screen since the last ping
 
   // Works through every line in random order before any repeats, even across page loads.
   function any(a) {
@@ -45,12 +46,19 @@
       txt.textContent = !running ? "Paused" : left > 0 ? `${left} min to go` : "Goal done 🔥";
     }
   }
+  function look() {
+    const now = Date.now();
+    if (running && page && seenAt) seen[page] = (seen[page] || 0) + (now - seenAt) / 1000;
+    seenAt = now;
+  }
   function body(extra) {
+    look();
     const f = new FormData();
     f.set("csrfmiddlewaretoken", window.csrf);
     f.set("material", cfg.material);
-    if (pages) { f.set("page", page); f.set("pages", pages); }
+    if (pages) { f.set("page", page); f.set("pages", pages); f.set("seen", JSON.stringify(seen)); }
     for (const k in extra) f.set(k, extra[k]);
+    seen = {};
     return f;
   }
   async function beat(extra = {}) {
@@ -65,6 +73,7 @@
       base = d.seconds; since = at;
       if (!halfSaid && base >= goal / 2 && !d.done) { halfSaid = true; speak(any(lines.half)); }
       window.celebrate(d.events);
+      window.onBeat?.(d);
     } catch {
       if (mine === seq && Date.now() - since > 40000 && running) {
         running = false;
@@ -75,15 +84,17 @@
   }
   function start(line) {
     if (running || document.hidden) return;
-    running = true; since = lastMove = stretch = Date.now();
+    running = true; seenAt = Date.now(); since = lastMove = stretch = Date.now();
     document.title = title;
     beat({ start: 1 });
     if (line) speak(line);
   }
   function stop() {
     if (!running) return;
-    base = shown(); running = false; seq++;
-    navigator.sendBeacon(cfg.url, body({ stop: 1 }));
+    base = shown(); seq++;
+    const last = body({ stop: 1 });
+    running = false;
+    navigator.sendBeacon(cfg.url, last);
     draw();
   }
 
@@ -108,7 +119,8 @@
     draw();
   }, 1000);
 
-  window.studyPage = (p, n) => { page = p; pages = n; };
+  window.studyPage = (p, n) => { if (p !== page) look(); page = p; pages = n; };
+  window.korongoSays = speak;
   draw();
   start(any(lines.start));
 })();
