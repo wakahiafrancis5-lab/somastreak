@@ -69,6 +69,14 @@
   });
   $$("[data-end]").forEach((e) => (e.scrollLeft = e.scrollWidth));
 
+  // Tell the room you're here, but only while the app is really on screen.
+  const ping = document.body.dataset.ping;
+  if (ping) {
+    const here = () => document.hidden || fetch(ping).catch(() => {});
+    setInterval(here, 60000);
+    document.addEventListener("visibilitychange", here);
+  }
+
   // Live lists refresh themselves while you look at them.
   $$("[data-refresh]").forEach((el) => {
     setInterval(async () => {

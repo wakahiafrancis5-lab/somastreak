@@ -57,6 +57,7 @@ def room(request, pk):
         b["me"] = next((p for p in b["players"] if p.user_id == request.user.pk), None)
     members = [row["u"] for row in rows]
     return render(request, "rooms/room.html", {
+        "n_online": sum(u.online or u.studying_now for u in members),
         "challenges": [challenges.board(c, members, request.user) for c in r.challenges.select_related("creator", "winner")[:5]],
         "sources": Course.objects.filter(students__in=members).distinct().prefetch_related(
             Prefetch("materials", Material.objects.filter(hidden=False).order_by("order", "created"), to_attr="shown")),

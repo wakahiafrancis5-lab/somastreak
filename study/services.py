@@ -231,12 +231,16 @@ def share_room(a, b):
     return a.pk != b.pk and Room.objects.filter(members=a).filter(members=b).exists()
 
 
+def mate_ids(viewer):
+    """Everyone who shares a study room with this student. Only they see online status and last seen."""
+    from rooms.models import Room
+    return set(User.objects.filter(rooms__in=Room.objects.filter(members=viewer)).values_list("pk", flat=True))
+
+
 def visible_ids(viewer):
     """Whose progress this student may see: their own, their rooms', and anyone they paid for today."""
-    from rooms.models import Room
-    mates = User.objects.filter(rooms__in=Room.objects.filter(members=viewer)).values_list("pk", flat=True)
     paid = viewer.peeks.filter(date=timezone.localdate()).values_list("target", flat=True)
-    return {viewer.pk, *mates, *paid}
+    return {viewer.pk, *mate_ids(viewer), *paid}
 
 
 def can_see(viewer, target):

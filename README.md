@@ -39,6 +39,7 @@ python manage.py runserver
 | Checkpoints | A page counts as read after 10 seconds on screen. After about 5 pages, 3 questions pop up; 2 right passes. Failing or running away gets a remark. Questions come from the pages themselves (Gemini) or from students if there is no key. |
 | Ask Korongo | Sends the page being read and the question to Gemini. 15 a day each. See DEPLOY.md for the free key. |
 | Room challenges | Same questions for the whole room before a deadline. One answer each, faster wins ties, winner gets 20 coins. |
+| Online and last seen | Only people who share a study room see it. "Online" means the app was on screen in the last two minutes. |
 | Who sees progress | You, and anyone who shares a study room with you. Everyone else sees only your name, unless they pay 100 coins to peek until midnight (`PEEK_PRICE`). |
 | Uploads | PDF, PowerPoint, Word, JPG, PNG, WebP, up to 50 MB each. PowerPoint and Word become PDFs on the server through LibreOffice (`study/convert.py`), one at a time. Photos are shrunk in the browser first. Only logged-in users can open them. Three reports hide a material until an admin clears it. |
 

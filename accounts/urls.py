@@ -13,5 +13,6 @@ urlpatterns = [
     path("people/<int:pk>/", views.person, name="person"),
     path("people/<int:pk>/peek/", views.peek, name="peek"),
     path("shop/", views.shop, name="shop"),
+    path("ping/", views.ping, name="ping"),
     path("manifest.webmanifest", views.manifest, name="manifest"),
 ]

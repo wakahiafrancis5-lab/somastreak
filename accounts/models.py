@@ -47,6 +47,8 @@ class User(AbstractUser):
     best_streak = models.PositiveIntegerField(default=0)
     last_beat_at = models.DateTimeField(null=True, blank=True)
 
+    last_seen_at = models.DateTimeField(null=True, blank=True)
+
     color = models.CharField(max_length=7, default=COLORS[0])
     hat = models.CharField(max_length=20, default="cap", blank=True)
     owned = models.JSONField(default=list, blank=True)
@@ -73,6 +75,28 @@ class User(AbstractUser):
     @property
     def studying_now(self):
         return bool(self.last_beat_at and timezone.now() - self.last_beat_at < timedelta(seconds=60))
+
+    @property
+    def online(self):
+        """The app pings every minute while it's on screen, so two quiet minutes mean they left."""
+        return bool(self.last_seen_at and timezone.now() - self.last_seen_at < timedelta(seconds=130))
+
+    @property
+    def last_seen(self):
+        if not self.last_seen_at:
+            return "not seen yet"
+        ago = timezone.now() - self.last_seen_at
+        t, today = timezone.localtime(self.last_seen_at), timezone.localdate()
+        minutes = int(ago.total_seconds() // 60)
+        if minutes < 60:
+            return f"last seen {max(1, minutes)} min ago"
+        if t.date() == today:
+            return f"last seen today at {t:%H:%M}"
+        if t.date() == today - timedelta(days=1):
+            return f"last seen yesterday at {t:%H:%M}"
+        if (today - t.date()).days < 7:
+            return f"last seen {t:%A} at {t:%H:%M}"
+        return f"last seen {t.day} {t:%b %Y}" if t.year != today.year else f"last seen {t.day} {t:%b}"
 
     @property
     def level(self):

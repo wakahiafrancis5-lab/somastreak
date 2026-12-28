@@ -6,7 +6,7 @@ from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.templatetags.static import static
 from django.utils import timezone
@@ -154,7 +154,7 @@ def people(request):
         others = others.filter(display_name__icontains=q)
         rows = [r for r in rows if q.casefold() in r["u"].name.casefold()]
     return render(request, "accounts/people.html", {
-        "rows": rows, "q": q, "sort": sort, "alone": len(mine) == 1, "price": PEEK_PRICE,
+        "rows": rows, "mates": services.mate_ids(me), "q": q, "sort": sort, "alone": len(mine) == 1, "price": PEEK_PRICE,
         "page": Paginator(others, 40).get_page(request.GET.get("page"))})
 
 
@@ -179,7 +179,7 @@ def person(request, pk):
         "p": p, "row": services.progress_rows(User.objects.filter(pk=pk))[0],
         "heat": services.heatmap(p), "stats": services.lifetime(p),
         "badges": [b for b in BADGES if b["key"] in have],
-        "can_nudge": services.share_room(me, p),
+        "can_nudge": services.share_room(me, p), "mate": services.share_room(me, p),
         "paid": me.peeks.filter(target=p, date=timezone.localdate()).exists() and not services.share_room(me, p),
     })
 
@@ -206,6 +206,12 @@ def shop(request):
     return render(request, "accounts/shop.html", {
         "items": [{**i, "have": i["key"] in u.owned or i["key"] == "cap", "worn": u.hat == i["key"]} for i in SHOP],
     })
+
+
+@login_required
+def ping(request):
+    """Keeps "online" true while the app is on screen. PresenceMiddleware does the work."""
+    return HttpResponse(status=204)
 
 
 def manifest(request):

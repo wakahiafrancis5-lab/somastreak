@@ -1,0 +1,1 @@
+{% if u.studying_now %}<span class="pill live">studying</span>{% elif u.online %}<span class="pill live">online</span>{% else %}<span class="small mute">{{ u.last_seen }}</span>{% endif %}

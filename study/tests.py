@@ -365,6 +365,28 @@ class SiteTests(TestCase):
         self.u.peeks.update(date=timezone.localdate() - timedelta(days=1))
         self.assertTemplateUsed(self.client.get(url), "accounts/locked.html")
 
+    def test_online_and_last_seen_only_for_roommates(self):
+        seen = lambda u, **ago: User.objects.filter(pk=u.pk).update(last_seen_at=NOW() - timedelta(**ago))  # noqa: E731
+        room, people = reverse("room", args=[self.room.pk]), reverse("people")
+        seen(self.friend, seconds=20)
+        for url in (room, people, reverse("person", args=[self.friend.pk])):
+            self.assertContains(self.client.get(url), ">online<")
+        seen(self.friend, minutes=12)
+        for url in (room, people, reverse("person", args=[self.friend.pk])):
+            self.assertContains(self.client.get(url), "last seen 12 min ago")
+        # Paying to peek shows progress, not when someone was online.
+        seen(self.stranger, minutes=7)
+        User.objects.filter(pk=self.u.pk).update(coins=200)
+        self.client.post(reverse("peek", args=[self.stranger.pk]))
+        for url in (people, reverse("person", args=[self.stranger.pk])):
+            self.assertNotContains(self.client.get(url), "7 min ago")
+
+    def test_being_here_is_noticed(self):
+        User.objects.filter(pk=self.u.pk).update(last_seen_at=NOW() - timedelta(days=9))
+        self.assertIn("last seen", User.objects.get(pk=self.u.pk).last_seen)
+        self.assertEqual(self.client.get(reverse("ping")).status_code, 204)
+        self.assertTrue(User.objects.get(pk=self.u.pk).online)
+
     def test_lines_do_not_repeat(self):
         words = dict.fromkeys("name left goal streak day gone unit days them price short a b ran score total".split(), "x")
         for bucket, lines in LINES.items():
