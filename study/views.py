@@ -21,7 +21,7 @@ from django.views.decorators.http import require_POST
 from live import notify
 from rooms.models import Challenge, Room
 
-from . import ai, arrange, checkpoints, game, pages, services
+from . import ai, arrange, checkpoints, game, goto, pages, services
 from .convert import OFFICE, VERSION, ConversionError, to_pdf
 from .forms import CourseFields, ExamForm, QuestionForm, UploadForm, fingerprint
 from .models import Checkpoint, Course, Exam, Material, MaterialFile, MaterialProgress, Question, clean_code
@@ -297,6 +297,7 @@ def read(request, pk):
     m = get_object_or_404(Material.objects.visible_to(request.user).with_counts(), pk=pk)
     p, _ = MaterialProgress.objects.get_or_create(user=request.user, material=m)
     celebrate(request, services.record(request.user, "opened", item=m.pk))
+    goto.ensure(m)
     return render(request, "study/read.html", {
         "m": m, "p": p, "files": m.files.all(), "lines": READER, "ai": ai.enabled(), "asks_left": checkpoints.asks_left(request.user),
         "checks": checkpoints.overview(request.user, m),
@@ -464,6 +465,40 @@ def ask(request, pk):
         return JsonResponse({"error": "I can't open that page. Try the one next to it.", "left": checkpoints.asks_left(u)})
     u.asks.create(material=m, page=max(1, min(page, 5000)), question=q, answer=a)
     return JsonResponse({"answer": a, "left": checkpoints.asks_left(u)})
+
+
+@login_required
+def go_to(request, pk):
+    """GET: instant guesses, or search results for ?q=. POST: ask the AI about this page."""
+    m, u = _material(request, pk), request.user
+    page = int_or(request.POST.get("page") or request.GET.get("page"), 1)
+    ix = goto.ensure(m)
+    if ix.state == "building":
+        return JsonResponse({"state": "building"})
+    if not ix.data.get("pages"):
+        return JsonResponse({"state": "none"})
+    others = goto._neighbours(m)
+    if request.method == "GET" and request.GET.get("q"):
+        return JsonResponse({"state": "ready", "hints": goto.search(m, ix.data, request.GET["q"][:80], others)})
+    kept = goto.cached(m, page, ix.sig)
+    if request.method == "POST" and kept is None:
+        if not goto.left_today(u) or ix.state == "scan":
+            return JsonResponse({"hints": []})
+        try:
+            kept = goto.with_ai(u, m, ix, page, others)
+        except ai.AIError:
+            return JsonResponse({"hints": []})
+        except Exception:
+            log.exception("Couldn't suggest pages")
+            return JsonResponse({"hints": []})
+    if request.method == "POST":
+        return JsonResponse({"hints": kept})
+    quick = goto.instant(m, ix.data, page, others)
+    better = {(h["mid"], h["page"]): h for h in kept or [] if h["why"]}  # the AI's reason says more than "mentions Table A-6"
+    sure = [{**better.get((h["mid"], h["page"]), h), "exact": True} for h in quick if h["exact"]]
+    return JsonResponse({
+        "state": "ready", "shift": ix.data.get("shift", 0), "hints": goto.merge(sure, kept or [], quick),
+        "ask": kept is None and ai.enabled() and ix.state == "ready" and len(sure) < 3 and goto.left_today(u) > 0})
 
 
 @login_required

@@ -131,7 +131,7 @@ body:has(#timer) .toasts{top:118px}
 .timer.paused{background:color-mix(in srgb,var(--coral) 17%,transparent);color:var(--coral-ink)}
 .ico{width:42px;height:42px;border-radius:12px;border:2px solid var(--line);background:var(--panel);color:var(--ink);font:700 1.1rem Fredoka;display:grid;place-items:center;cursor:pointer;text-decoration:none;flex:none}
 .pages{padding:18px 10px 30px;display:grid;gap:14px;justify-content:safe center;overflow-x:auto;touch-action:pan-x pan-y}
-.page{position:relative;width:var(--w,100%);background:#fff;box-shadow:0 1px 5px #0003;border-radius:4px;overflow:hidden}
+.page{scroll-margin-top:122px;position:relative;width:var(--w,100%);background:#fff;box-shadow:0 1px 5px #0003;border-radius:4px;overflow:hidden}
 .page .base,.page img{display:block;width:100%;height:100%}
 .page .detail{position:absolute}
 /* Invisible real text over the drawing, so it can be selected and copied. Positions come from PDF.js. */
@@ -246,8 +246,12 @@ dialog.party .bird{width:150px;margin:0 auto 12px}
 @media (max-width:350px){.top .brand{font-size:1rem}.top{gap:8px;font-size:.9rem}}
 
 /* ---- checkpoints and the AI helper ---- */
-.fabs{position:fixed;left:14px;bottom:calc(14px + env(safe-area-inset-bottom));z-index:35;display:flex;gap:8px}
+.fabs{position:fixed;left:14px;bottom:calc(14px + env(safe-area-inset-bottom));z-index:35;display:flex;flex-wrap:wrap;gap:8px;max-width:calc(100vw - 28px);pointer-events:none}
+.fabs>*{pointer-events:auto}
 .fabs .btn{min-height:46px}
+.trail{flex-basis:100%;display:flex;gap:6px;align-items:center;pointer-events:none}.trail *{pointer-events:auto}
+.trail .btn{max-width:calc(100% - 52px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+body:has(#trail:not([hidden])) .say{bottom:132px}
 body:has(.fabs) .say{bottom:74px}
 dialog.sheet{border:0;padding:22px;width:min(620px,calc(100vw - 24px));max-height:min(86vh,860px);border-radius:24px;background:var(--panel);color:var(--ink);overflow-y:auto;overscroll-behavior:contain}
 dialog.sheet::backdrop{background:#0d1220a8}
@@ -272,3 +276,13 @@ dialog.sheet h2{line-height:1.35}
 .note b{font:600 1.05rem/1.3 Fredoka}
 .note button{background:none;border:0;color:inherit;font-size:1rem;width:44px;height:44px;cursor:pointer;flex:none}
 body:has(#timer) .notes{top:118px}
+
+/* ---- go to ---- */
+#goto[open]{display:flex;flex-direction:column;gap:14px}
+#gotoform input{min-width:0;flex:1}
+#gotorecent{align-items:center}#gotorecent:empty{display:none}
+.jump{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 12px;align-items:center;width:100%;text-align:left;padding:11px 14px;border-radius:16px;border:2px solid var(--line);background:var(--panel);color:var(--ink);font:500 1rem/1.3 Figtree;cursor:pointer}
+.jump:hover,.jump:focus-visible{border-color:var(--yellow)}
+.jump i{font:700 1.05rem Fredoka;grid-row:span 2;min-width:54px;padding:8px 9px;border-radius:12px;text-align:center;background:color-mix(in srgb,var(--yellow) 32%,transparent)}
+.jump b{font-weight:700;overflow-wrap:anywhere}.jump span{font-size:.88rem;color:var(--mute);grid-column:2}
+@media (max-width:360px){.fabs{gap:6px;left:8px}.fabs .btn.sm{padding:5px 10px;font-size:.88rem}}

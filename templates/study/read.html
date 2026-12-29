@@ -2,7 +2,7 @@
 {% block body %}<div class="reader">
 <header class="rbar">
   <div class="row"><a class="ico" href="{% url 'unit' m.course_id %}" aria-label="Back to {{ m.course.code }}">←</a><h1 class="rtitle grow">{{ m.title }}</h1>
-    <span class="small mute num" id="pageno"></span><button class="ico desk" id="zout" aria-label="Zoom out">−</button><button class="ico desk" id="zin" aria-label="Zoom in">+</button>
+    <button class="link num" id="pageno" type="button" title="Go to a page"></button><button class="ico desk" id="zout" aria-label="Zoom out">−</button><button class="ico desk" id="zin" aria-label="Zoom in">+</button>
     <button class="ico theme" data-theme-toggle type="button" aria-label="Switch between light and dark mode" title="Light or dark"></button></div>
   <div class="row"><span class="timer paused" id="timer" title="Studied today">0:00:00</span><div class="bar y"><i id="goalbar" style="width:{{ today.percent }}%"></i></div><span class="small mute" id="goaltxt"></span></div>
 </header>
@@ -18,7 +18,12 @@
     {% else %}<form method="post" action="{% url 'material_action' m.pk 'report' %}" data-confirm="Report this as wrong, stolen or leaked?">{% csrf_token %}<button class="link">Report a problem</button></form>{% endif %}</div>
 </div>
 {% include "study/timer.html" with material=m.pk %}
-{% if ai or can_check %}<div class="fabs">{% if can_check %}<button class="btn ghost sm" id="quizme">🎯 Quiz me</button>{% endif %}{% if ai %}<button class="btn sm" id="askopen">💬 Ask</button>{% endif %}</div>{% endif %}
+<div class="fabs"><div class="trail" id="trail" hidden><button class="btn green sm" type="button" id="trailgo"></button><button class="ico" type="button" id="trailx" aria-label="Forget that page">✕</button></div>{% if can_check %}<button class="btn ghost sm" id="quizme">🎯 Quiz me</button>{% endif %}{% if ai %}<button class="btn sm" id="askopen">💬 Ask</button>{% endif %}<button class="btn ghost sm" id="gotoopen" type="button">↪ Go to</button></div>
+<dialog class="sheet" id="goto" aria-labelledby="goto-t" data-url="{% url 'go_to' m.pk %}" data-mid="{{ m.pk }}" data-title="{{ m.title }}" data-read="{% url 'read' 0 %}">
+  <div class="row"><h2 class="grow" id="goto-t">Where to?</h2><button class="ico" type="button" data-close aria-label="Close">✕</button></div>
+  <div id="gotolist" class="stack tight" aria-live="polite"></div>
+  <form class="row" id="gotoform"><input name="q" autocomplete="off" enterkeyhint="go" placeholder="Page, or steam table" aria-label="Page number or words"><button class="btn sm">Go</button></form>
+  <div class="tabs" id="gotorecent"></div></dialog>
 <dialog class="sheet" id="check" aria-labelledby="check-t" data-base="{% url 'read' m.pk %}check/" data-answer="{% url 'answer' 0 %}" data-flag="{% url 'flag_question' 0 %}"><div class="stack" id="checkbody"></div></dialog>
 {% if ai %}<dialog class="sheet" id="ask" aria-labelledby="ask-t" data-url="{% url 'ask' m.pk %}">
   <div class="row"><h2 class="grow" id="ask-t">Ask Korongo</h2><button class="ico" data-close aria-label="Close">✕</button></div>
@@ -28,5 +33,5 @@
   <form class="row" id="askform"><input name="q" maxlength="600" placeholder="What's confusing you?" aria-label="Your question" autocomplete="off"><button class="btn sm">Ask</button></form>
   <p class="small mute"><span id="asksleft">{{ asks_left }}</span> questions left today</p></dialog>{% endif %}
 </div>{% endblock %}
-{% block scripts %}{% include "partials/math.html" %}<script src="{% static 'js/study.js' %}"></script><script src="{% static 'js/timer.js' %}"></script>
+{% block scripts %}{% include "partials/math.html" %}<script src="{% static 'js/study.js' %}"></script><script src="{% static 'js/goto.js' %}"></script><script src="{% static 'js/timer.js' %}"></script>
 <script type="module" src="{% static 'js/reader.js' %}" id="reader" data-pdf="{% static 'vendor/pdfjs/pdf.min.mjs' %}" data-worker="{% static 'vendor/pdfjs/pdf.worker.min.mjs' %}" data-fonts="{{ request.scheme }}://{{ request.get_host }}{% get_static_prefix %}vendor/pdfjs/standard_fonts/" data-page="{{ p.page }}"></script>{% endblock %}

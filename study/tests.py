@@ -20,12 +20,12 @@ from django.utils import timezone
 from accounts.models import User
 from rooms.models import Challenge, Pact, PactMember, Room
 from rooms.services import month_report, scoreboard
-from study import ai, arrange, checkpoints, pages, services
+from study import ai, arrange, checkpoints, goto, indexer, pages, services
 from study.remarks import LINES, say
 from study.convert import ConversionError, find_soffice
 from study.metafile import SYMBOL, draw_emf, draw_wmf, redraw
 from study.officefix import redraw_formulas
-from study.models import Checkpoint, Course, DayLog, Material, MaterialFile, MaterialProgress, Question, clean_code, clean_title
+from study.models import Checkpoint, Course, DayLog, Material, MaterialFile, MaterialProgress, PageHint, PageIndex, Question, clean_code, clean_title
 
 MEDIA = tempfile.mkdtemp()
 NOW = timezone.now
@@ -909,3 +909,101 @@ class ArrangeTests(TestCase):
         self.assertEqual(m("see pages 3-5"), [3, 4, 5])
         self.assertEqual(m("pg. 4 and 6, and page 7, page 99"), [4, 6])
         self.assertEqual(m("why 12 pages? step 3"), [])
+
+
+THERMO = {
+    1: "Thermodynamics\nEnergy and heat transfer basics for students",
+    5: "TABLE A–5 Saturated water: Pressure table\nPress. Sat. temp. Specific volume Enthalpy Entropy\n10 45.81 0.001010 191.81",
+    6: "Table A-6 Superheated water\nT v u h s\n400 0.30661 2964.9 3273.3",
+    12: "Steady flow devices\nTurbine work follows from the energy balance.\nw = h1 - h2 (4.12)",
+    35: "Problem 7\nSteam enters a turbine at 3 MPa. Using Table A-6 and Eq. (4.12), find the work.\n"
+        "Assume saturated water leaves; see page 5. Superheated enthalpy and entropy are needed. Use the chart in Figure G-1.",
+}
+
+
+def thermo(n=36, printed=0):
+    return [THERMO.get(i, f"Ordinary text about topic number {i}\nTable A-6 shows that enthalpy rises.") + (f"\n{i - printed}" if printed else "")
+            for i in range(1, n + 1)]
+
+
+@override_settings(MEDIA_ROOT=MEDIA)
+class GoToTests(TestCase):
+    def setUp(self):
+        self.u = student("GO/1", "Gigi One")
+        self.c = Course.objects.get(code="CPE 312")
+        self.m = self.doc("Thermo notes", thermo())
+        self.client.force_login(self.u)
+
+    def doc(self, title, texts, **k):
+        m = Material.objects.create(course=self.c, title=title, uploader=self.u, **k)
+        f = MaterialFile.objects.create(material=m, mime="application/pdf", file=real_pdf(max(1, len(texts))), sha=title)
+        PageIndex.objects.create(material=m, sig=str(f.pk), state="ready", data=indexer.build(texts))
+        return m
+
+    def url(self, m=None):
+        return reverse("go_to", args=[(m or self.m).pk])
+
+    def pages(self, r):
+        return [(h["page"], h["exact"]) for h in r["hints"]]
+
+    def test_named_table_equation_and_page(self):
+        r = self.client.get(self.url(), {"page": 35}).json()
+        self.assertEqual(self.pages(r)[:3], [(6, True), (12, True), (5, True)])  # not one of the pages that only talk about Table A-6
+        self.assertIn("Superheated", r["hints"][0]["label"])
+        self.assertFalse(r["ask"])  # no key
+
+    def test_printed_numbers_differ_from_reader_numbers(self):
+        m = self.doc("Shifted", ["Cover", "Contents"] + thermo(36, 0)[:0] + [t + f"\n{i}" for i, t in enumerate(thermo(), 1)])
+        r = self.client.get(self.url(m), {"page": 37}).json()
+        self.assertEqual(r["shift"], 2)
+        self.assertIn((7, True), self.pages(r))  # "see page 5" is reader page 7
+
+    def test_table_in_another_document(self):
+        self.doc("Charts", ["Contents", "Figure G-1 Mollier diagram for water"])
+        self.doc("Hidden charts", ["Figure G-1 Secret"], hidden=True)
+        r = self.client.get(self.url(), {"page": 35}).json()
+        hit = next(h for h in r["hints"] if h["doc"])
+        self.assertEqual((hit["doc"], hit["page"]), ("Charts", 2))
+
+    def test_search(self):
+        r = self.client.get(self.url(), {"page": 1, "q": "superheated water"}).json()
+        self.assertEqual(r["hints"][0]["page"], 6)
+        self.assertEqual(self.client.get(self.url(), {"q": "zebra"}).json()["hints"], [])
+
+    @override_settings(GEMINI_API_KEY="k")
+    def test_ai_is_asked_once_and_checked(self):
+        rows = [(0, 6, "Superheated steam table", "You need h1"), (0, 12, "Turbine work", ""), (0, 999, "x", ""), (0, 20, "same page", ""), (3, 1, "no such document", "")]
+        self.assertTrue(self.client.get(self.url(), {"page": 20}).json()["ask"])
+        with patch("study.ai.suggest_pages", return_value=rows) as s:
+            for _ in range(2):
+                r = self.client.post(self.url(), {"page": 20}).json()
+        self.assertEqual(s.call_count, 1)
+        self.assertEqual([h["page"] for h in r["hints"]], [6, 12])
+        self.assertIn("0/6: Table A-6 Superheated water", s.call_args.args[3])
+        r = self.client.get(self.url(), {"page": 20}).json()
+        self.assertEqual((r["ask"], r["hints"][0]["why"]), (False, "You need h1"))
+        with override_settings(GOTO_PER_DAY=1), patch("study.ai.suggest_pages") as s:
+            self.assertEqual(self.client.post(self.url(), {"page": 21}).json(), {"hints": []})
+        self.assertFalse(s.called)
+        with patch("study.ai.suggest_pages", side_effect=ai.AIError("quota")):
+            self.assertEqual(self.client.post(self.url(), {"page": 22}).json(), {"hints": []})
+        self.assertFalse(PageHint.objects.filter(page=22).exists())  # a failure isn't remembered as an answer
+
+    @override_settings(GEMINI_API_KEY="k")
+    def test_real_index_and_scan(self):
+        m = Material.objects.create(course=self.c, title="Scan", uploader=self.u)
+        MaterialFile.objects.create(material=m, mime="application/pdf", file=real_pdf(4))
+        with patch("live.notify._beside", side_effect=lambda w: None), patch("study.ai.describe_pages", return_value=[(2, "Table A-4 Saturated water")]) as d:
+            ix = goto.ensure(m)
+            self.assertEqual(ix.state, "building")
+            goto._build(m, goto.signature(m))
+        self.assertEqual(d.call_args.args[1], 4)
+        ix = PageIndex.objects.get(material=m)
+        self.assertEqual((ix.state, ix.data["pages"][1]["c"][0][0]), ("ready", "table a-4"))
+        self.assertEqual(goto.ensure(m).state, "ready")
+        MaterialFile.objects.create(material=m, mime="application/pdf", file=real_pdf(1))  # a new copy needs a new index
+        self.assertEqual(goto.ensure(m).state, "building")
+
+    def test_labels(self):
+        self.assertEqual({indexer.key("Table", x) for x in ("A-4", "A–4", "a.4", "A 4")}, {"table a-4"})
+        self.assertEqual([indexer.key(k, "3.2") for k in ("Fig.", "Figures", "figure", "Eqn.", "Equation")], ["fig 3-2"] * 3 + ["eq 3-2"] * 2)

@@ -234,5 +234,26 @@ try {
   loading.textContent = "This file won't open. Refresh once. If it still fails, report it below.";
 }
 
+// Remembering an exact spot (page, height on the page, zoom) and returning to it.
+window.readerPlace = () => {
+  const r = pages[current - 1].el.getBoundingClientRect();
+  return { page: current, f: (innerHeight * 0.45 - r.top) / r.height, x: box.scrollLeft, z: zoom };
+};
+let target = null;
+window.goToPlace = (p) => {
+  const q = pages[Math.min(pages.length, Math.max(1, p.page)) - 1];
+  if (!q) return;
+  if (p.z) { zoom = p.z; layout(); }
+  const put = () => {
+    if (p.f == null) q.el.scrollIntoView({ block: "start", behavior: "instant" });
+    else { const r = q.el.getBoundingClientRect(); scrollBy({ top: r.top + p.f * r.height - innerHeight * 0.45, behavior: "instant" }); }
+    box.scrollLeft = p.x || 0;
+  };
+  put(); settle(); track();
+  // Pages of another shape find their true height once drawn, which can push the target. Correct for that.
+  target = put;
+  for (const ms of [350, 900, 1800]) setTimeout(() => target === put && put(), ms);
+};
+for (const e of ["pointerdown", "wheel", "keydown", "touchstart"]) addEventListener(e, () => (target = null), { passive: true, capture: true });
 window.goToPage = (n) => pages[n - 1]?.el.scrollIntoView({ behavior: "smooth" });
 window.currentPage = () => current;

@@ -4,6 +4,7 @@ import uuid
 from django.conf import settings
 from django.db import models
 from django.db.models import Count, Q
+from django.utils import timezone
 
 User = settings.AUTH_USER_MODEL
 
@@ -258,3 +259,27 @@ class AskLog(models.Model):
 
     class Meta:
         ordering = ["-pk"]
+
+
+class PageIndex(models.Model):
+    """What is on every page of a material, so the reader can suggest where to go. Built by goto.py."""
+
+    material = models.OneToOneField(Material, on_delete=models.CASCADE, related_name="index")
+    sig = models.TextField(blank=True)  # which files it describes
+    state = models.CharField(max_length=10, default="new")  # new, building, ready, scan (no text inside), failed
+    data = models.JSONField(default=dict)
+    updated = models.DateTimeField(default=timezone.now)
+
+
+class PageHint(models.Model):
+    """The AI's guesses for one page. Asked once, then shared by everyone on that page."""
+
+    material = models.ForeignKey(Material, on_delete=models.CASCADE, related_name="+")
+    page = models.PositiveSmallIntegerField()
+    sig = models.TextField(blank=True)
+    data = models.JSONField(default=list)
+    by = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name="+")
+    created = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["material", "page"], name="one_hint_per_page")]

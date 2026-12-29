@@ -189,4 +189,5 @@ GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 # Tried in order, so a retired or used-up model doesn't break the app.
 GEMINI_MODELS = _list("GEMINI_MODELS", "gemini-flash-latest,gemini-flash-lite-latest,gemini-3.5-flash-lite,gemini-3.1-flash-lite")
 ASK_PER_DAY = int(os.environ.get("ASK_PER_DAY", "15"))  # questions per student
+GOTO_PER_DAY = int(os.environ.get("GOTO_PER_DAY", "25"))  # new pages per student the AI looks at for "Go to"
 REPORTS_TO_HIDE = 3      # reports from this many students hide a material until admin review

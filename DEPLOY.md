@@ -57,6 +57,7 @@ Every later `git push` redeploys and updates the database by itself.
 Without the key everything else works. The Ask button hides, and checkpoints and challenges use questions students wrote (at least 3 per course).
 
 - Each student gets 15 questions a day. Change it with `ASK_PER_DAY`.
+- "Go to" suggestions are made once per page and shared. Each student can trigger 25 new ones a day (`GOTO_PER_DAY`).
 - Quiz questions are made once per 5 pages and shared by everyone, which saves quota.
 - The free limit is shared by the whole class and resets at midnight Pacific time (10 or 11am in Kenya). See yours at https://aistudio.google.com/rate-limit.
 - If Google retires a model, set `GEMINI_MODELS=new-model-name`. No code change needed.

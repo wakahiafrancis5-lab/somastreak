@@ -18,6 +18,7 @@ urlpatterns = [
     path("read/<int:pk>/check/<int:block>/", views.checkpoint, name="checkpoint"),
     path("read/<int:pk>/check/<int:block>/cook/", views.cook, name="cook"),
     path("read/<int:pk>/check/<int:block>/run/", views.run_away, name="run_away"),
+    path("read/<int:pk>/goto/", views.go_to, name="go_to"),
     path("read/<int:pk>/ask/", views.ask, name="ask"),
     path("questions/<int:pk>/flag/", views.flag_question, name="flag_question"),
     path("read/<int:pk>/<slug:action>/", views.material_action, name="material_action"),
