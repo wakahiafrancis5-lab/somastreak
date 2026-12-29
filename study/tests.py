@@ -25,7 +25,7 @@ from study.remarks import LINES, say
 from study.convert import ConversionError, find_soffice
 from study.metafile import SYMBOL, draw_emf, draw_wmf, redraw
 from study.officefix import redraw_formulas
-from study.models import Checkpoint, Course, DayLog, Material, MaterialFile, MaterialProgress, PageHint, PageIndex, Question, clean_code, clean_title
+from study.models import Checkpoint, Course, DayLog, Material, MaterialFile, MaterialProgress, PageHint, PageIndex, PageSet, Question, clean_code, clean_title
 
 MEDIA = tempfile.mkdtemp()
 NOW = timezone.now
@@ -574,8 +574,11 @@ def real_pdf(n):
     return SimpleUploadedFile("n.pdf", b.getvalue())
 
 
-def ai_rows(n=6):
-    return [{"page": i % 5 + 1, "text": f"What is $x$ number {i}?", "options": ["right", "b", "c", "d"], "correct": 0, "why": "Because."} for i in range(n)]
+TOPICS = "pump valve nozzle turbine boiler condenser orifice weir manometer venturi impeller diffuser throttle compressor".split()
+
+
+def ai_rows(n=6, start=0):
+    return [{"page": i % 5 + 1, "text": f"What is $x$ for the {TOPICS[start + i]}?", "options": ["right", "b", "c", "d"], "correct": 0, "why": "Because."} for i in range(n)]
 
 
 @override_settings(MEDIA_ROOT=MEDIA, GEMINI_API_KEY="k")
@@ -1007,3 +1010,96 @@ class GoToTests(TestCase):
     def test_labels(self):
         self.assertEqual({indexer.key("Table", x) for x in ("A-4", "A–4", "a.4", "A 4")}, {"table a-4"})
         self.assertEqual([indexer.key(k, "3.2") for k in ("Fig.", "Figures", "figure", "Eqn.", "Equation")], ["fig 3-2"] * 3 + ["eq 3-2"] * 2)
+
+
+@override_settings(MEDIA_ROOT=MEDIA, GEMINI_API_KEY="k")
+class FreshQuestionTests(TestCase):
+    setUp, check, answer = CheckpointTests.setUp, CheckpointTests.check, CheckpointTests.answer
+
+    def round(self, picks=(True, True, True)):
+        d = self.check()
+        self.assertEqual(d["state"], "ready", d)
+        self.answer(d, picks)
+        return {q["text"] for q in d["questions"]}
+
+    def test_never_the_same_question_twice(self):
+        got = []
+        with patch("study.ai.write_questions", side_effect=[ai_rows(), ai_rows(start=6)]) as w:
+            got += self.round() | set()
+            got += self.round((True, False, True))
+            got += self.round()
+            got += self.round()
+            self.assertEqual((len(got), len(set(got)), w.call_count), (12, 12, 2))
+            k = w.call_args.kwargs
+            self.assertEqual((len(k["old"]), len(k["missed"]), k["batch"]), (6, 1, 0))
+            self.client.force_login(self.v)  # a classmate gets them all without another call
+            more = [t for _ in range(4) for t in self.round()]
+            self.assertEqual((len(set(more)), w.call_count), (12, 2))
+
+    def test_next_set_is_written_ahead(self):
+        with patch("study.ai.write_questions", side_effect=[ai_rows(), ai_rows(start=6)]) as w, patch("live.notify._beside", side_effect=lambda f: f()), \
+                patch("study.checkpoints.connection"):
+            with self.captureOnCommitCallbacks(execute=True):
+                self.round()
+            self.assertEqual(w.call_count, 1)  # not for someone who only does one round
+            with self.captureOnCommitCallbacks(execute=True):
+                self.round()
+            self.assertEqual(w.call_count, 2)
+            self.round()
+            self.assertEqual(w.call_count, 2)
+
+    def test_copies_are_thrown_away(self):
+        def row(text, right="right"):
+            return {"page": 1, "text": text, "options": [right, "b", "c", "d"], "correct": 0, "why": ""}
+        long = "Water flows at {} m/s in a pipe of diameter 0.1 m. Find the Reynolds number for this flow."
+        old = [(long.format(2), "right"), ("Which statement is true?", "Pressure falls")]
+        self.assertTrue(checkpoints.repeats(row(long.format(7)), old))
+        self.assertFalse(checkpoints.repeats(row("The Reynolds number is 200000 in a 0.1 m pipe. How fast is the water moving?"), old))
+        self.assertTrue(checkpoints.repeats(row("Which statement is true?", "Pressure falls"), old))
+        self.assertFalse(checkpoints.repeats(row("Which statement is true?", "Velocity rises"), old))
+        self.assertFalse(checkpoints.repeats(row("What happens to the head loss if the diameter doubles?"), [("What happens to the head loss if the velocity doubles?", "right")]))
+
+    def test_nothing_new_means_no_repeat_unless_asked(self):
+        with patch("study.ai.write_questions", side_effect=[ai_rows(), ai_rows()]):  # the AI only copies itself
+            a, b = self.round(), self.round()
+            d = self.check()
+            self.assertEqual((d["state"], d["had"]), ("none", 6))
+            d = self.client.post(reverse("checkpoint", args=[self.m.pk, 0]), {"again": 1}).json()
+        self.assertEqual({q["text"] for q in d["questions"]}, a)  # the ones from longest ago
+        self.assertFalse(a & b)
+
+    def test_quota_error_and_daily_limit(self):
+        with patch("study.ai.write_questions", side_effect=[ai_rows(), ai.AIError("quota"), ai_rows(start=6)]) as w:
+            self.round(), self.round()
+            self.assertEqual(self.check()["state"], "none")
+            self.assertEqual(self.check()["state"], "none")
+            self.assertEqual(w.call_count, 2)  # waits a minute before trying again
+            PageSet.objects.update(more_at=timezone.now() - timedelta(minutes=2))
+            with override_settings(QUIZ_SETS_PER_DAY=0):
+                self.assertEqual(self.check()["state"], "limit")
+            self.round()
+        self.assertEqual((Checkpoint.objects.get().fresh, checkpoints.sets_left(self.u)), (1, 9))
+
+    def test_two_people_at_once(self):
+        with patch("study.ai.write_questions", return_value=ai_rows()) as w:
+            self.round(), self.round()
+            PageSet.objects.update(more="cooking", more_at=timezone.now())
+            self.assertEqual((self.check()["state"], w.call_count), ("cooking", 1))
+
+    def test_prompt_asks_for_a_twist(self):
+        with patch("study.ai.ask", return_value='{"questions":[]}') as a:
+            ai.write_questions([], "t")
+            self.assertNotIn("Already asked", a.call_args.args[0][-1]["text"])
+            seen = ""
+            for n in (0, 1):
+                ai.write_questions([], "t", old=["Old one?"], missed=["Missed one?"], batch=n)
+                seen += a.call_args.args[0][-1]["text"]
+        self.assertTrue(all(x in seen for x in [*ai.ANGLES, "- Old one?", "- Missed one?"]))
+
+    def test_course_quiz_rotates(self):
+        for t in TOPICS[:10]:
+            Question.objects.create(course=self.c, text=f"{t}?", a="1", b="2", correct="a")
+        url = reverse("quiz", args=[self.c.pk])
+        one, two, three = ({q.pk for q in self.client.get(url).context["qs"]} for _ in range(3))
+        self.assertFalse(one & two)
+        self.assertEqual(three, one)

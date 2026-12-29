@@ -118,9 +118,32 @@ QUIZ_SCHEMA = {
         "propertyOrdering": ["page", "text", "working", "options", "correct", "why"]}}}}
 
 
-def write_questions(parts, title, count=6):
-    """[{page, text, options, correct, why}, ...], with anything malformed dropped."""
-    prompt = {"text": f"These pages are from \"{title}\". Write {count} questions. Answer as JSON: "
+ANGLES = [
+    "Backwards: give the result and ask for one of the inputs, or ask what must change to reach a target.",
+    "What if: change one condition and ask what happens to the answer (doubles, halves, stays the same) and why.",
+    "Spot the mistake: show a short wrong solution or a believable wrong claim, and ask which step or idea fails.",
+    "Real life: put the idea in a power station, factory, kitchen, vehicle or water system, so the student must decide which relation applies.",
+    "Limits: when a formula stops working, which assumption is broken, extreme cases, signs and units.",
+    "Combine: join two ideas from different pages in one problem, or compare two cases, devices or processes.",
+]
+
+
+def _twist(old, missed, batch):
+    """What to add to the prompt when students have already had questions on these pages."""
+    line = lambda t: "- " + " ".join(t.split())[:240]  # noqa: E731
+    angles = [ANGLES[(batch * 3 + i) % len(ANGLES)] for i in range(3)]
+    out = ("\n\nStudents have already had the questions below. Write new ones. Don't repeat or reword any of them, and don't just swap the numbers. "
+           "Start with ideas on the pages that they don't touch. If you return to an idea, twist it: a different unknown, situation or way of thinking. "
+           "Use at least these angles:\n" + "\n".join(f"- {a}" for a in angles)
+           + "\n\nAlready asked:\n" + "\n".join(line(t) for t in old[-80:]))
+    if missed:
+        out += "\n\nA student just got these wrong. Test the same idea in one or two of your questions, in a completely different way:\n" + "\n".join(line(t) for t in missed[:3])
+    return out
+
+
+def write_questions(parts, title, count=6, old=(), missed=(), batch=0):
+    """[{page, text, options, correct, why}, ...], with anything malformed dropped. old holds the questions not to repeat."""
+    prompt = {"text": f"These pages are from \"{title}\". Write {count} questions.{_twist(old, missed, batch) if old else ''}\n\nAnswer as JSON: "
                       '{"questions": [{"page", "text", "working", "options", "correct", "why"}]}'}
     try:
         rows = _json(ask([*parts, prompt], QUIZ_SYSTEM, schema=QUIZ_SCHEMA, timeout=80))["questions"]

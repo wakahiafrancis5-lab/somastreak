@@ -18,6 +18,8 @@ Build a complete, runnable Django project called **SomaStreak**: a fun study sit
 
 **Go to.** A button in the reader suggests the pages a student likely needs next (the steam table for this problem), here or in another document of the course, with a one-tap way back to the exact spot.
 
+**No repeated questions.** A student never gets the same quiz question twice, not even with only the numbers changed. When they run out, AI writes new ones: backwards problems, what-ifs, spot the mistake, real equipment, limits, combined ideas.
+
 **Timer.** It runs only while the reading page is visible and in use. It pauses when the student leaves, closes the tab, goes offline or is idle for 5 minutes, and continues later the same day. The server must calculate the time, so changing the clock or opening many tabs earns nothing.
 
 **Streak.** Reaching the daily goal adds one day. Missing it resets the streak. Goal changes start tomorrow. Keep one record per student per day as the source of truth.

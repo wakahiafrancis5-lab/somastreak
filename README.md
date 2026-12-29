@@ -39,7 +39,7 @@ python manage.py runserver
 | Reading order | Sorted by name at once, then by AI, which reads how each file starts (`study/arrange.py`). Runs about half a minute after the last upload. Changing "order" on a material in the admin pins that course to your order. |
 | PDF reader | Pages are redrawn at every zoom level, with selectable text on top. Scans and photos have no text to select. |
 | Go to | Suggests the page a student needs next. Named tables, figures, equations and pages are matched at once (`study/indexer.py`, `study/goto.py`), here or in the course's other documents. Gemini adds the rest, once per page for everyone. 25 new pages a day each (`GOTO_PER_DAY`). |
-| Checkpoints | A page counts as read after 10 seconds on screen. After about 5 pages, 3 questions pop up; 2 right passes. Failing or running away gets a remark. Questions come from the pages themselves (Gemini) or from students if there is no key. |
+| Checkpoints | A page counts as read after 10 seconds on screen. After about 5 pages, 3 questions pop up; 2 right passes. Failing or running away gets a remark. Nobody gets the same question twice unless they ask: when a student has used up a set, Gemini writes new ones from other angles, and near copies are thrown away. Questions come from the pages themselves (Gemini) or from students if there is no key. |
 | Ask Korongo | Sends the page being read and the question to Gemini. 15 a day each. See DEPLOY.md for the free key. |
 | Room challenges | Same questions for the whole room before a deadline. One answer each, faster wins ties, winner gets 20 coins. |
 | Live updates | Web sockets (`live/`, Django Channels). Status, progress, nudges, challenges and bets show at once on every open page. |

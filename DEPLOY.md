@@ -58,7 +58,7 @@ Without the key everything else works. The Ask button hides, and checkpoints and
 
 - Each student gets 15 questions a day. Change it with `ASK_PER_DAY`.
 - "Go to" suggestions are made once per page and shared. Each student can trigger 25 new ones a day (`GOTO_PER_DAY`).
-- Quiz questions are made once per 5 pages and shared by everyone, which saves quota.
+- Quiz questions are made per 5 pages and shared by everyone, which saves quota. A student who has done them all gets a new set, at most 10 sets a day each (`QUIZ_SETS_PER_DAY`).
 - The free limit is shared by the whole class and resets at midnight Pacific time (10 or 11am in Kenya). See yours at https://aistudio.google.com/rate-limit.
 - If Google retires a model, set `GEMINI_MODELS=new-model-name`. No code change needed.
 - On the free tier, Google may use what is sent (the page and the question) to improve its products, and people may review it. The app sends no names or reg numbers. Google's terms also require users to be 18 or older.

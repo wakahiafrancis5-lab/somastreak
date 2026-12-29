@@ -27,7 +27,7 @@
 <dialog class="sheet" id="check" aria-labelledby="check-t" data-base="{% url 'read' m.pk %}check/" data-answer="{% url 'answer' 0 %}" data-flag="{% url 'flag_question' 0 %}"><div class="stack" id="checkbody"></div></dialog>
 {% if ai %}<dialog class="sheet" id="ask" aria-labelledby="ask-t" data-url="{% url 'ask' m.pk %}">
   <div class="row"><h2 class="grow" id="ask-t">Ask Korongo</h2><button class="ico" data-close aria-label="Close">✕</button></div>
-  <p class="small mute">He can see page <b id="askpage">1</b>. Write "page 12" to show him another one. He's an AI and can be wrong, so check anything important. Questions go to Google, so leave out personal details.</p>
+  <p class="small mute">AI can make mistakes.</p>
   <div class="chat" id="chat" aria-live="polite"></div>
   <div class="tabs" id="chips"><button class="btn ghost sm">Explain this page simply</button><button class="btn ghost sm">Work an example</button><button class="btn ghost sm">Where does this formula come from?</button></div>
   <form class="row" id="askform"><input name="q" maxlength="600" placeholder="What's confusing you?" aria-label="Your question" autocomplete="off"><button class="btn sm">Ask</button></form>

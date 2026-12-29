@@ -419,9 +419,9 @@ def checkpoint(request, pk, block):
     state = checkpoints.cook(m, block)
     if state == "cooking":
         return JsonResponse({"state": state})
-    c, qs = checkpoints.open_round(request.user, m, block)
-    if not qs:
-        return JsonResponse({"state": "none"})
+    state, c, qs = checkpoints.open_round(request.user, m, block, again=request.POST.get("again") == "1")
+    if state != "ready":
+        return JsonResponse({"state": state, "had": len(c.seen)})
     return JsonResponse({
         "state": "ready", "id": c.pk, "a": a, "b": b, "intro": say(request.session, "check_intro", name=request.user.first, a=a, b=b)["text"],
         "questions": [{"id": q.pk, "text": q.text, "ai": q.ai, "options": random.sample(q.options, len(q.options))} for q in qs]})
@@ -517,7 +517,11 @@ def flag_question(request, pk):
 def quiz(request, pk):
     c = get_object_or_404(Course, pk=pk)
     ids = list(c.questions.filter(hidden=False).values_list("pk", flat=True))
-    qs = list(Question.objects.filter(pk__in=random.sample(ids, min(5, len(ids)))))
+    had = {k: n for n, k in enumerate(request.session.get(f"quiz{pk}", []))}
+    random.shuffle(ids)
+    ids = sorted(ids, key=lambda k: had.get(k, -1))[:5]  # ones they haven't had, then the ones from longest ago
+    request.session[f"quiz{pk}"] = [*(k for k in had if k not in ids), *ids][-300:]
+    qs = list(Question.objects.filter(pk__in=ids))
     random.shuffle(qs)
     for q in qs:
         q.shuffled = random.sample(q.options, len(q.options))

@@ -226,6 +226,9 @@ class PageSet(models.Model):
     block = models.PositiveSmallIntegerField()
     state = models.CharField(max_length=8, default="new")  # new, cooking, ready, failed
     updated = models.DateTimeField(auto_now=True)
+    batch = models.PositiveSmallIntegerField(default=0)  # how many times fresh questions were added after the first set
+    more = models.CharField(max_length=8, blank=True, default="")  # fresh ones: "", cooking, failed
+    more_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["material", "block"], name="one_set_per_block")]
@@ -238,7 +241,9 @@ class Checkpoint(models.Model):
     material = models.ForeignKey(Material, on_delete=models.CASCADE, related_name="checkpoints")
     block = models.PositiveSmallIntegerField()
     answers = models.JSONField(default=dict, blank=True)  # this round: {"question id": null, true or false}
-    seen = models.JSONField(default=list, blank=True)
+    seen = models.JSONField(default=list, blank=True)  # question ids, oldest first
+    fresh = models.PositiveSmallIntegerField(default=0)  # sets of new questions written for this student on fresh_on
+    fresh_on = models.DateField(null=True, blank=True)
     tries = models.PositiveSmallIntegerField(default=0)
     ran = models.PositiveSmallIntegerField(default=0)
     passed = models.BooleanField(default=False)

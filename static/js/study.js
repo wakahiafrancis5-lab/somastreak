@@ -28,21 +28,27 @@
   }
   function heading(text) { const h = make("h2", "", text); h.id = "check-t"; return h; }
 
-  async function openCheck(n) {
+  async function openCheck(n, again) {
     if (box.open || askBox?.open) return;
     block = n; midway = asked = false;
-    body.replaceChildren(heading("Writing your questions…"), make("p", "mute", "The first person to read these pages waits a little. That's you."),
+    body.replaceChildren(heading(again ? "Digging up the old ones…" : "Finding questions you haven't had…"), make("p", "mute", "If I have to write new ones, it can take half a minute."),
       buttons(["Close", "ghost", () => box.close()]));
     box.showModal();
     let d;
     try {
       for (let i = 0; i < 20; i++) {
-        d = await post(url(n));
+        d = await post(url(n), again ? { again: 1 } : {});
         if (d.state !== "cooking" || !box.open || block !== n) break;
         await wait(4000);
       }
     } catch { d = { state: "none" }; }
     if (!box.open || block !== n) return;
+    if (d.state !== "ready" && d.had) { // nothing new, and never a repeat unless they ask for one
+      body.replaceChildren(heading(`You've finished all ${d.had} questions here`),
+        make("p", "mute", d.state === "limit" ? "You've used up today's new questions. I'll write more tomorrow." : "I have no new ones for these pages right now. Try again in a few minutes."),
+        buttons(["Keep reading", "", () => box.close()], ["Go over old ones", "ghost", () => { box.close(); openCheck(n, true); }]));
+      return;
+    }
     if (d.state !== "ready") {
       body.replaceChildren(heading("No questions for these pages yet"), make("p", "mute", "Either they're too simple to ask about, or my brain is resting. Try again later."),
         buttons(["Keep reading", "", () => box.close()]));
@@ -89,7 +95,7 @@
   function result(a) {
     const r = a.result;
     body.replaceChildren(make("p", "disp", `${r.score}/${r.total}`), heading(r.text),
-      r.passed ? buttons(["Keep reading", "green", () => box.close()])
+      r.passed ? buttons(["Keep reading", "green", () => box.close()], ["Give me different ones", "ghost", () => { box.close(); openCheck(r.block); }])
         : buttons([`Read pages ${r.a} to ${r.b} again`, "", () => { box.close(); window.goToPage(r.a); }], ["Try other questions", "ghost", () => { box.close(); openCheck(r.block); }]));
     body.firstChild.style.fontSize = "3rem";
     window.celebrate(a.events);
@@ -153,7 +159,6 @@
     busy = false;
   }
   $("askopen").onclick = async () => {
-    $("askpage").textContent = window.currentPage();
     askBox.showModal();
     if (loaded) return;
     loaded = true;
