@@ -14,7 +14,7 @@ if errorlevel 1 goto failed
 
 echo.
 echo  SomaStreak:  http://localhost:8000
-echo  Admin:       http://localhost:8000/admin/
+echo  Admin:       log in with your reg number, then open Control room
 echo.
 echo  The browser opens by itself. Keep this window open.
 echo  To stop, press Ctrl+C or close the window.

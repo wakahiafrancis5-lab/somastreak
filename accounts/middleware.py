@@ -1,12 +1,28 @@
 from datetime import timedelta
 
-from django.shortcuts import redirect
-from django.urls import resolve
+from django.http import JsonResponse
+from django.shortcuts import redirect, render
+from django.urls import resolve, reverse
 from django.utils import timezone
 
 from .models import User
 
 ALLOWED = {"welcome", "logout", "manifest", "ping"}
+
+
+class BanMiddleware:
+    """Someone the admin locked out sees why, and nothing else."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        u = request.user
+        if u.is_authenticated and not u.is_staff and u.banned == "all" and request.path not in (reverse("logout"), reverse("manifest")):
+            if request.headers.get("Accept") == "application/json" or request.path == reverse("ping"):
+                return JsonResponse({"error": "This account is locked."}, status=403)
+            return render(request, "accounts/banned.html", {"quiet": True}, status=403)
+        return self.get_response(request)
 
 
 class OnboardingMiddleware:

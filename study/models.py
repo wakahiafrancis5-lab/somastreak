@@ -61,6 +61,10 @@ class MaterialQuerySet(models.QuerySet):
     def visible_to(self, user):
         return self if user.is_staff else self.filter(Q(hidden=False) | Q(uploader=user))
 
+    def on_shelf(self, user):
+        """Like visible_to, but the admin's shelves stay as clean as everyone else's."""
+        return self.filter(Q(hidden=False) | Q(uploader=user))
+
     def with_counts(self):
         # Django drops a model's default order once a query counts something, so ask for it out loud.
         return self.annotate(n_thanks=Count("thanks", distinct=True)).select_related("course", "uploader").order_by("order", "created")
@@ -85,6 +89,10 @@ class Material(models.Model):
     topic = models.CharField(max_length=100, blank=True, help_text="What it covers, in a few words. Written by the AI.")
     gist = models.TextField(null=True, blank=True, editable=False)  # the first words inside, used for arranging
     hidden = models.BooleanField(default=False)
+    # "" not looked at yet, checking, ok, unsure, held (waits for the admin), approved (by the admin). See review.py.
+    review = models.CharField(max_length=8, blank=True, default="", db_index=True)
+    review_note = models.CharField(max_length=200, blank=True)
+    review_at = models.DateTimeField(null=True, blank=True, editable=False)
     thanks = models.ManyToManyField(User, blank=True, related_name="thanked")
     reports = models.ManyToManyField(User, blank=True, related_name="reported")
     created = models.DateTimeField(auto_now_add=True)

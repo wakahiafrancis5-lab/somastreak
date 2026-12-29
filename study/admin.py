@@ -46,14 +46,14 @@ class CourseAdmin(admin.ModelAdmin):
 def approve(modeladmin, request, queryset):
     for m in queryset:
         m.reports.clear()
-    queryset.update(hidden=False)
+    queryset.update(hidden=False, review="approved", review_note="")
 
 
 @admin.register(Material)
 class MaterialAdmin(admin.ModelAdmin):
-    list_display = ("title", "course", "kind", "uploader", "order", "hidden", "n_reports", "created")
+    list_display = ("title", "course", "kind", "uploader", "order", "hidden", "review", "n_reports", "created")
     list_editable = ("order", "hidden")
-    list_filter = ("hidden", "kind", "course")
+    list_filter = ("hidden", "review", "kind", "course")
     search_fields = ("title", "course__code")
     autocomplete_fields = ("course",)
     exclude = ("thanks", "reports", "uploader")
@@ -72,7 +72,7 @@ class MaterialAdmin(admin.ModelAdmin):
             Course.objects.filter(pk=obj.course_id).update(auto_order=False)
             self.message_user(request, f"{obj.course.code} now keeps your order. To let the AI arrange it again, tick \"arrange by itself\" on the course.")
         if not change:
-            obj.uploader = request.user
+            obj.uploader, obj.review = request.user, "approved"
         super().save_model(request, obj, form, change)
 
 

@@ -20,6 +20,8 @@ Build a complete, runnable Django project called **SomaStreak**: a fun study sit
 
 **No repeated questions.** A student never gets the same quiz question twice, not even with only the numbers changed. When they run out, AI writes new ones: backwards problems, what-ifs, spot the mistake, real equipment, limits, combined ideas.
 
+**Admin.** One owner account, the only one with a password, that also studies like everyone else. It alone sees everyone's activity, including who came once and never returned. AI looks inside every new post before classmates see it, and holds anything that isn't study material for the owner to verify or delete. The owner can warn, ban (posting only or fully, for a time or for good), announce, close sign-ups and pause posting.
+
 **Timer.** It runs only while the reading page is visible and in use. It pauses when the student leaves, closes the tab, goes offline or is idle for 5 minutes, and continues later the same day. The server must calculate the time, so changing the clock or opening many tabs earns nothing.
 
 **Streak.** Reaching the daily goal adds one day. Missing it resets the streak. Goal changes start tomorrow. Keep one record per student per day as the source of truth.

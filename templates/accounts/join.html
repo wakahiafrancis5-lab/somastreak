@@ -7,10 +7,11 @@
     {% for e in form.non_field_errors %}<p class="err" role="alert">{{ e }}</p>{% endfor %}
     {% include "partials/field.html" with field=form.name %}
     {% include "partials/field.html" with field=form.reg %}
-    {% if show_pin %}{% include "partials/field.html" with field=form.pin %}
+    {% if show_password %}{% include "partials/field.html" with field=form.password %}
+    {% elif show_pin %}{% include "partials/field.html" with field=form.pin %}
     {% else %}<details><summary class="link">I set a PIN</summary>{% include "partials/field.html" with field=form.pin %}</details>{% endif %}
     <button class="btn wide">Let me in</button>
-    <p class="small mute">Classmates see your name. Your progress shows only to your study rooms, or to someone who pays coins to peek. Your reg number stays private.</p>
+    <p class="small mute">Classmates see your name. Your progress shows only to your study rooms, or to someone who pays coins to peek. Your reg number stays private. The site admin can see accounts and study activity, to keep the place running.</p>
   </form>
 </div>
 {% endblock %}

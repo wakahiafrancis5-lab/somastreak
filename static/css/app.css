@@ -277,6 +277,16 @@ dialog.sheet h2{line-height:1.35}
 .note button{background:none;border:0;color:inherit;font-size:1rem;width:44px;height:44px;cursor:pointer;flex:none}
 body:has(#timer) .notes{top:118px}
 
+/* ---- control room ---- */
+.days{display:grid;grid-template-columns:repeat(14,minmax(0,1fr));gap:5px;align-items:end;height:120px}
+.days div{display:grid;align-content:end;height:100%;text-align:center;font-size:.72rem;color:var(--mute);gap:3px}
+.days i{display:block;border-radius:5px 5px 0 0;background:var(--yellow);min-height:2px}
+.act{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+details.more{border-top:2px solid var(--line);padding-top:10px}
+details.more>summary{font-weight:700;color:var(--mute);text-decoration:underline;text-underline-offset:3px;padding:4px 0}
+textarea{min-height:84px;resize:vertical}
+.sw{display:flex;gap:12px;align-items:center;margin:0;padding:10px 0;font-weight:500;cursor:pointer}.sw input{width:22px;height:22px;flex:none;accent-color:var(--green)}
+
 /* ---- go to ---- */
 #goto[open]{display:flex;flex-direction:column;gap:14px}
 #gotoform input{min-width:0;flex:1}

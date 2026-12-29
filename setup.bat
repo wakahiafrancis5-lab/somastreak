@@ -31,15 +31,7 @@ echo [3/4] Setting up the database...
 ".venv\Scripts\python.exe" manage.py migrate -v 0
 if errorlevel 1 goto failed
 
-echo [4/4] Admin account
-".venv\Scripts\python.exe" manage.py shell -v 0 -c "import sys; from accounts.models import User; sys.exit(not User.objects.filter(is_superuser=True).exists())"
-if not errorlevel 1 goto done
-echo.
-echo  Create your admin login, for posting materials at /admin/.
-echo  Email can be left empty. The password stays invisible while you type.
-echo.
-".venv\Scripts\python.exe" manage.py createsuperuser
-if errorlevel 1 echo  No admin created. Run setup.bat again whenever you want one.
+echo [4/4] Admin: log in on the front page with your reg number and password.
 
 :done
 if exist "%ProgramFiles%\LibreOffice\program\soffice.exe" goto finish

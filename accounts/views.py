@@ -19,8 +19,9 @@ from study.game import BADGES, PEEK_PRICE, SHOP
 from study.models import Course
 from study.remarks import peek_remark, say
 
+from . import owner
 from .forms import JoinForm, PinForm, ProfileForm, WelcomeForm
-from .models import COLORS, User
+from .models import COLORS, Site, User
 
 
 def _safe_next(request):
@@ -28,12 +29,53 @@ def _safe_next(request):
     return n if url_has_allowed_host_and_scheme(n, {request.get_host()}, request.is_secure()) else ""
 
 
-def _try_join(form):
+KNOWN = "adminhere"  # on devices where an admin has logged in before
+
+
+def _known(request, user):
+    return request.get_signed_cookie(KNOWN, default="", salt=user.password) == str(user.pk)
+
+
+def remember_device(request, response, user):
+    response.set_signed_cookie(KNOWN, str(user.pk), salt=user.password, max_age=60 * 60 * 24 * 365,
+                               httponly=True, samesite="Lax", secure=request.is_secure())
+    return response
+
+
+def _staff_join(request, form, user):
+    """Admins need a password. Strangers can lock out strangers, but never a device the admin has used."""
+    password, now = form.cleaned_data["password"], timezone.now()
+    if not password:
+        form.add_error("password", "This account is secured with a password. Enter it to get in.")
+        return None
+    known = _known(request, user)
+    if not known and user.pin_locked_until and user.pin_locked_until > now:
+        form.add_error("password", "Too many wrong tries. Try again in 10 minutes.")
+        return None
+    if user.is_active and user.check_password(password):
+        user.pin_fails, user.pin_locked_until = 0, None
+        user.save(update_fields=["pin_fails", "pin_locked_until"])
+        return user
+    if not known:
+        user.pin_fails += 1
+        if user.pin_fails >= 6:
+            user.pin_fails, user.pin_locked_until = 0, now + timedelta(minutes=10)
+        user.save(update_fields=["pin_fails", "pin_locked_until"])
+    form.add_error("password", "Wrong password.")
+    return None
+
+
+def _try_join(request, form):
     """Find or create the student. Returns None and adds a form error when they can't come in."""
     d = form.cleaned_data
+    if owner.is_owner_reg(d["reg"]):
+        owner.ensure()
     with transaction.atomic():
         user = User.objects.select_for_update().filter(username=d["reg"]).first()
         if user is None:
+            if not Site.now().signups:
+                form.add_error(None, "New accounts are closed for now. If you already have one, check your reg number.")
+                return None
             user = User(username=d["reg"], display_name=d["name"])
             user.set_unusable_password()
             try:
@@ -43,8 +85,10 @@ def _try_join(form):
                 form.add_error(None, "That was a double tap. Try once more.")
                 return None
             return user
-        if user.is_staff or not user.is_active:
-            form.add_error(None, "This account can't sign in here. Admins use /admin/.")
+        if user.is_staff:
+            return _staff_join(request, form, user)
+        if not user.is_active:
+            form.add_error(None, "This account is closed.")
             return None
         now = timezone.now()
         if user.pin_locked_until and user.pin_locked_until > now:
@@ -72,13 +116,14 @@ def join(request):
         return redirect("home")
     form = JoinForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
-        user = _try_join(form)
+        user = _try_join(request, form)
         if user:
             login(request, user, backend="django.contrib.auth.backends.ModelBackend")
-            return redirect(_safe_next(request) or "home")
+            r = redirect(_safe_next(request) or "home")
+            return remember_device(request, r, user) if user.is_staff else r
     return render(request, "accounts/join.html", {
         "form": form, "next": _safe_next(request),
-        "show_pin": "pin" in form.errors if form.is_bound else False,
+        "show_pin": form.is_bound and "pin" in form.errors, "show_password": form.is_bound and "password" in form.errors,
     })
 
 
@@ -126,6 +171,8 @@ def profile(request):
 @login_required
 @require_POST
 def set_pin(request):
+    if request.user.is_staff:
+        return redirect("control_settings")  # admins use a password instead
     form = PinForm(request.user, request.POST)
     if form.is_valid():
         request.user.set_pin(form.cleaned_data["new"])

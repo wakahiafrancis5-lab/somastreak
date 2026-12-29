@@ -8,14 +8,14 @@ from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
 
-from accounts.models import User, clean_reg
+from accounts import owner
 from study import ai
 from study.convert import find_soffice
 from study.metafile import Unsupported, _outline
 
 
 class Command(BaseCommand):
-    help = "Migrate, lock tables, check file storage and create the first admin."
+    help = "Migrate, lock tables, check file storage and set up the admin account."
 
     def handle(self, *args, **options):
         call_command("migrate", interactive=False, verbosity=1)
@@ -30,7 +30,7 @@ class Command(BaseCommand):
             state = "NOT READY (Liberation and DejaVu fonts are missing)"
         self.stdout.write(f"Formula drawing: {state}")
         self.stdout.write(f"AI helper: {self.ai_state()}")
-        self.first_admin()
+        self.owner()
 
     def ai_state(self):
         if not ai.enabled():
@@ -70,11 +70,14 @@ class Command(BaseCommand):
                 f"endpoint, region and S3 keys. Details: {e}") from e
         self.stdout.write("File storage works")
 
-    def first_admin(self):
-        name, password = clean_reg(os.environ.get("ADMIN_USERNAME")), os.environ.get("ADMIN_PASSWORD")
-        if not (name and password) or User.objects.filter(is_superuser=True).exists():
+    def owner(self):
+        u = owner.ensure()
+        if not u:
             return
-        if User.objects.filter(username=name).exists():
-            raise CommandError("ADMIN_USERNAME is already a student. Pick another one.")
-        User.objects.create_superuser(name, password=password, display_name="Admin")
-        self.stdout.write(f"Admin created: {name}")
+        if new := os.environ.get("RESET_ADMIN_PASSWORD"):  # for a forgotten password. Delete the variable afterwards.
+            if not u.check_password(new):
+                u.set_password(new)
+            u.pin_fails, u.pin_locked_until = 0, None
+            u.save(update_fields=["password", "pin_fails", "pin_locked_until"])
+            self.stdout.write("Admin password reset. Now delete RESET_ADMIN_PASSWORD from the variables.")
+        self.stdout.write("Admin account: ready" + (" (still on its first password, change it in the app)" if owner.first_password(u) else ""))

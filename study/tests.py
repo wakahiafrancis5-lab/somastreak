@@ -9,6 +9,7 @@ import zipfile
 from datetime import timedelta
 from unittest.mock import patch
 
+from django.contrib.auth.hashers import make_password
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.db import connection
@@ -17,10 +18,11 @@ from django.test import TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from accounts.models import User
+from accounts import control
+from accounts.models import Notice, Site, User
 from rooms.models import Challenge, Pact, PactMember, Room
 from rooms.services import month_report, scoreboard
-from study import ai, arrange, checkpoints, goto, indexer, pages, services
+from study import ai, arrange, checkpoints, goto, indexer, pages, review, services
 from study.remarks import LINES, say
 from study.convert import ConversionError, find_soffice
 from study.metafile import SYMBOL, draw_emf, draw_wmf, redraw
@@ -197,10 +199,6 @@ class LoginTests(TestCase):
         for _ in range(6):
             self.go(pin="0000")
         self.assertContains(self.go(pin="4321"), "Too many wrong tries")
-
-    def test_admin_cannot_use_quick_login(self):
-        User.objects.create_superuser("ADMIN", password="x-long-pass-1", display_name="Test Student")
-        self.assertContains(self.go(reg="admin"), "/admin/")
 
     def test_invite_link_survives_signup(self):
         r = Room.objects.create(name="R")
@@ -495,12 +493,26 @@ class MigrationTests(TransactionTestCase):
         self.assertFalse(Material.objects.exists())
 
 
+OWNER = dict(OWNER_REG="BOSS/1/25", OWNER_FIRST_PASSWORD=make_password("first-pass-9"))
+
+
 class DeployTests(TransactionTestCase):
-    def test_prepare_deploy_makes_one_admin(self):
-        with patch.dict("os.environ", ADMIN_USERNAME="boss", ADMIN_PASSWORD="long-enough-1"), patch("sys.stdout"):
+    @override_settings(**OWNER)
+    def test_prepare_deploy_sets_up_the_owner_once(self):
+        u = student("BOSS/1/25", "Real Me", xp=500)
+        with patch("sys.stdout"):
             call_command("prepare_deploy")
+            u.refresh_from_db()
+            self.assertEqual((u.is_superuser, u.check_password("first-pass-9"), u.xp, u.name), (True, True, 500, "Real Me"))
+            u.set_password("changed-later-1")
+            u.save()
             call_command("prepare_deploy")
-        self.assertTrue(User.objects.get(is_superuser=True).check_password("long-enough-1"))
+            u.refresh_from_db()
+            self.assertTrue(u.check_password("changed-later-1"))  # a deploy never brings the first one back
+            with patch.dict("os.environ", RESET_ADMIN_PASSWORD="forgot-it-22"):
+                call_command("prepare_deploy")
+        u.refresh_from_db()
+        self.assertTrue(u.check_password("forgot-it-22"))
 
 
 def formula(wrap=None):
@@ -1103,3 +1115,266 @@ class FreshQuestionTests(TestCase):
         one, two, three = ({q.pk for q in self.client.get(url).context["qs"]} for _ in range(3))
         self.assertFalse(one & two)
         self.assertEqual(three, one)
+
+
+@override_settings(**OWNER)
+class OwnerLoginTests(TestCase):
+    def go(self, client=None, reg="boss/1/25", name="Whoever", **k):
+        return (client or self.client).post("/", {"name": name, "reg": reg, **k})
+
+    def test_password_wall(self):
+        old = student("BOSS/1/25", "Real Me", xp=40)
+        old.set_pin("1234")
+        old.save()
+        before = self.client_class()
+        before.force_login(old)
+        r = self.go(pin="1234", name="Real Me")
+        self.assertContains(r, "secured with a password")
+        self.assertContains(r, 'name="password"')
+        self.assertEqual(before.get("/home/").status_code, 302)  # whoever was in with the PIN is out
+        self.assertContains(self.go(password="nope"), "Wrong password")
+        self.assertRedirects(self.go(password="first-pass-9"), "/home/")
+        old.refresh_from_db()
+        self.assertEqual((old.xp, old.is_staff), (40, True))
+        self.assertContains(self.client.get("/control/"), "first password")
+
+    def test_others_need_no_password(self):
+        r = self.go(reg="CPE/1/24", name="New Kid")
+        self.assertRedirects(r, "/home/", fetch_redirect_response=False)
+        self.assertFalse(User.objects.get(username="CPE/1/24").is_staff)
+
+    def test_strangers_cannot_lock_the_owner_out(self):
+        self.go(password="first-pass-9")
+        self.client.post("/logout/")
+        thief = self.client_class()
+        for _ in range(6):
+            self.go(thief, password="guess")
+        self.assertContains(self.go(thief, password="first-pass-9"), "Too many wrong tries")
+        self.assertEqual(self.go(password="first-pass-9").status_code, 302)
+
+    def test_change_password(self):
+        self.go(password="first-pass-9")
+        User.objects.update(onboarded=True)
+        other = self.client_class()
+        self.go(other, password="first-pass-9")
+        data = {"do": "password", "old_password": "first-pass-9", "new_password1": "brand-new-77", "new_password2": "brand-new-77"}
+        self.assertContains(self.client.post("/control/settings/", {**data, "old_password": "x"}), "incorrectly")
+        self.assertRedirects(self.client.post("/control/settings/", data), "/control/settings/")
+        self.assertEqual(self.client.get("/control/").status_code, 200)
+        self.assertEqual(other.get("/control/").status_code, 302)
+        self.client.post("/logout/")
+        self.assertContains(self.go(password="first-pass-9"), "Wrong password")
+
+    def test_django_admin_uses_the_same_door(self):
+        self.assertRedirects(self.client.get("/admin/", follow=True), "/?next=/admin/")
+
+    def test_signups_closed(self):
+        old = student("OLD/1", "Old One")
+        Site.now()
+        Site.objects.update(signups=False)
+        self.assertContains(self.go(reg="NEW/1"), "closed")
+        self.assertRedirects(self.go(reg="OLD/1", name=old.name), "/home/")
+
+
+@override_settings(MEDIA_ROOT=MEDIA, GEMINI_API_KEY="k")
+class ControlTests(TestCase):
+    def setUp(self):
+        self.boss = student("BOSS", "Boss Me", is_staff=True, is_superuser=True)
+        self.u, self.v = student("U/1", "Uma One"), student("V/1", "Vic Two")
+        self.c = Course.objects.get(code="CPE 312")
+        self.u.courses.add(self.c)
+        self.client.force_login(self.u)
+        p = patch("time.sleep")
+        p.start()
+        self.addCleanup(p.stop)
+
+    def post(self, title="Tender notice", n=2):
+        r = self.client.post(reverse("upload"), {"code": "CPE 312", "files": real_pdf(n), "titles": [title], "kinds": ["notes"]},
+                             headers={"accept": "application/json"})
+        return r, Material.objects.filter(title=title).first()
+
+    def seen_by(self, who, m):
+        self.client.force_login(who)
+        page = self.client.get(reverse("read", args=[m.pk])).status_code
+        return page, m.title in self.client.get(reverse("unit", args=[self.c.pk])).content.decode()
+
+    def test_junk_is_held_and_only_the_admin_decides(self):
+        r, m = self.post()
+        self.assertIn("quick look", r.json()["say"])
+        self.assertEqual((m.review, m.hidden), ("checking", True))
+        self.assertEqual(self.seen_by(self.v, m), (404, False))  # not even while it's being checked
+        with patch("study.ai.judge", return_value={1: ("no", "A government tender notice")}):
+            review.run()
+        m.refresh_from_db()
+        self.assertEqual((m.review, m.hidden, m.review_note), ("held", True, "A government tender notice"))
+        self.assertEqual(self.seen_by(self.v, m), (404, False))
+        self.assertEqual(self.client.post(reverse("control_post", args=[m.pk]), {"do": "approve"}).status_code, 404)
+        self.assertEqual(self.seen_by(self.u, m)[0], 200)  # the one who posted it sees that it's waiting
+        self.assertContains(self.client.get(reverse("my_posts")), "waiting for the admin")
+        self.assertEqual(self.client.post(reverse("control_post", args=[m.pk]), {"do": "approve"}).status_code, 404)
+        self.assertEqual(self.seen_by(self.boss, m), (200, False))  # opens for checking, but stays off the admin's own shelves
+        self.assertContains(self.client.get(reverse("control_posts")), "government tender")
+        self.client.post(reverse("control_post", args=[m.pk]), {"do": "approve"})
+        self.assertEqual(self.seen_by(self.v, m), (200, True))
+        with patch("study.ai.judge") as j:
+            review.run()
+        self.assertFalse(j.called)  # the admin's word is final
+
+    def test_study_material_appears_by_itself(self):
+        _, m = self.post("Week 1")
+        with patch("study.ai.judge", return_value={1: ("study", "Notes")}):
+            review.run()
+        self.assertEqual(self.seen_by(self.v, m), (200, True))
+
+    def test_unsure_is_visible_and_listed(self):
+        _, m = self.post("Hm")
+        with patch("study.ai.judge", return_value={1: ("unsure", "Could be a form")}):
+            review.run()
+        self.assertEqual(self.seen_by(self.v, m), (200, True))
+        self.client.force_login(self.boss)
+        self.assertContains(self.client.get(reverse("control_posts"), {"tab": "unsure"}), "Could be a form")
+
+    def test_ai_out_does_not_stop_the_class(self):
+        for i in range(review.BATCH + 2):
+            Material.objects.create(course=self.c, title=f"T{i}", uploader=self.u, hidden=True, review="checking")
+        with patch("study.ai.judge", side_effect=ai.AIError("quota")) as j:
+            review.run()
+            self.assertEqual((j.call_count, Material.objects.filter(hidden=True).count()), (1, 0))
+            review.run()
+            self.assertEqual(j.call_count, 1)  # not again for half an hour
+        Material.objects.update(review_at=NOW() - timedelta(hours=1))
+        with patch("study.ai.judge", return_value={1: ("no", "Junk")}):
+            review.run()
+        self.assertEqual(Material.objects.filter(review="held", hidden=True).count(), 2)  # first of each batch
+
+    def test_a_check_cannot_undo_reports(self):
+        _, m = self.post("Leaked exam")
+        for i in range(3):
+            m.reports.add(student(f"R{i}", "Rep"))
+        with patch("study.ai.judge", return_value={1: ("study", "")}):
+            review.run()
+        m.refresh_from_db()
+        self.assertTrue(m.hidden)
+        self.assertEqual(review.queue().count(), 1)
+
+    def test_swapping_a_good_post_for_junk_is_checked(self):
+        old = Material.objects.create(course=self.c, title="Week 1", uploader=self.u, review="approved")
+        MaterialFile.objects.create(material=old, mime="application/pdf", file=real_pdf(1), sha="x")
+        self.client.post(reverse("upload"), {"code": "CPE 312", "files": real_pdf(3), "titles": ["Week 1"], "replace": "1"})
+        old.refresh_from_db()
+        self.assertEqual((old.review, old.hidden), ("checking", True))
+
+    def test_judge_reads_answers_and_samples_whole_documents(self):
+        raw = '{"files":[{"file":1,"reason":"Tender  notice","verdict":"no"},{"file":2,"reason":"x","verdict":"maybe"}]}'
+        with patch("study.ai.ask", return_value=raw):
+            self.assertEqual(ai.judge([]), {1: ("no", "Tender notice")})
+        with patch("study.ai.ask", return_value="[]"), self.assertRaises(ai.AIError):
+            ai.judge([])
+        _, m = self.post("Long", 9)
+        texts = [f"text of page {i}" for i in range(9)]
+        with patch("study.pages._reader") as rd:
+            rd.return_value.pages = [type("P", (), {"extract_text": lambda s, t=t: t})() for t in texts]
+            s = pages.sample(m)
+        self.assertEqual([x for x in range(9) if f"text of page {x}" in s], [0, 1, 4, 8])
+
+    def test_hold_everything_and_close_posting(self):
+        Site.now()
+        Site.objects.update(hold_all=True)
+        _, m = self.post("A")
+        self.assertEqual((m.review, m.hidden), ("held", True))
+        Site.objects.update(posting=False)
+        r, m = self.post("B", 3)
+        self.assertEqual((r.status_code, m), (403, None))
+        self.client.force_login(self.boss)
+        r, m = self.post("C", 4)
+        self.assertEqual((r.status_code, m.review, m.hidden), (200, "approved", False))
+
+    def test_delete_and_warn(self):
+        _, m = self.post()
+        f = m.files.get().file
+        self.client.force_login(self.boss)
+        self.client.post(reverse("control_post", args=[m.pk]), {"do": "warn", "text": "No tenders here."})
+        self.assertFalse(Material.objects.filter(pk=m.pk).exists() or f.storage.exists(f.name))
+        self.client.force_login(self.u)
+        self.assertContains(self.client.get("/home/"), "No tenders here.")
+        n = Notice.objects.get()
+        self.client.force_login(self.v)
+        self.client.post(reverse("notice_seen", args=[n.pk]))
+        n.refresh_from_db()
+        self.assertIsNone(n.seen)  # nobody can press it for them
+        self.client.force_login(self.u)
+        self.assertRedirects(self.client.post(reverse("notice_seen", args=[n.pk]), {"next": "/library/"}), "/library/")
+        self.assertNotContains(self.client.get("/home/"), "No tenders here.")
+
+    def test_bans(self):
+        self.client.force_login(self.boss)
+        url = reverse("control_student", args=[self.u.pk])
+        self.client.post(url, {"do": "ban", "kind": "post", "days": "7", "text": "Spam."})
+        self.client.force_login(self.u)
+        r, m = self.post()
+        self.assertEqual((r.status_code, m), (403, None))
+        self.assertIn("Spam.", r.json()["error"])
+        self.assertContains(self.client.get(reverse("upload")), "Posting is off")
+        self.client.post(reverse("units"), {"code": "XYZ 101", "course_title": "Junk"})
+        self.assertFalse(Course.objects.filter(code="XYZ 101").exists())
+        self.assertEqual(self.client.get("/home/").status_code, 200)
+        User.objects.filter(pk=self.u.pk).update(ban_until=NOW() - timedelta(minutes=1))
+        self.assertEqual(self.post()[0].status_code, 200)  # over by itself
+        self.client.force_login(self.boss)
+        self.client.post(url, {"do": "ban", "kind": "all", "days": "0", "text": "Enough."})
+        self.client.force_login(self.u)
+        for p in ("/home/", "/library/", "/people/"):
+            self.assertContains(self.client.get(p), "Enough.", status_code=403)
+        self.assertEqual(self.client.post("/ping/").status_code, 403)
+        self.assertEqual(self.client.post("/logout/").status_code, 302)
+        self.client.force_login(self.boss)
+        self.client.post(url, {"do": "unban"})
+        self.client.force_login(self.u)
+        self.assertEqual(self.client.get("/home/").status_code, 200)
+        self.client.force_login(self.boss)
+        self.client.post(reverse("control_student", args=[self.boss.pk]), {"do": "ban", "kind": "all"})
+        self.boss.refresh_from_db()
+        self.assertEqual(self.boss.ban, "")
+
+    def test_only_the_admin_gets_in(self):
+        _, m = self.post()
+        q = Question.objects.create(course=self.c, text="Q", a="1", b="2", correct="a")
+        gets = ["/control/", "/control/posts/", "/control/students/", f"/control/students/{self.v.pk}/", "/control/settings/"]
+        posts = [f"/control/posts/{m.pk}/", f"/control/questions/{q.pk}/", f"/control/students/{self.v.pk}/", "/control/settings/", "/control/announce/"]
+        for who in (self.u, None):
+            self.client.force_login(who) if who else self.client.logout()
+            for p in gets:
+                self.assertEqual(self.client.get(p).status_code, 404 if who else 302, p)
+            for p in posts:
+                self.assertEqual(self.client.post(p, {"do": "delete", "text": "x"}).status_code, 404 if who else 302, p)
+        self.assertTrue(Material.objects.filter(pk=m.pk).exists() and Question.objects.filter(pk=q.pk).exists())
+        self.client.force_login(self.u)
+        self.assertNotContains(self.client.get("/home/"), "/control/")
+        self.client.force_login(self.boss)
+        q.flags.add(self.u)
+        for p in [*gets, "/control/posts/?tab=all&q=uma", "/control/posts/?tab=unsure", f"/control/students/{self.u.pk}/", "/home/", "/me/",
+                  *(f"/control/students/?sort={s}" for s in control.SORTS), *(f"/control/students/?group={g}&q=u" for g in control.groups())]:
+            self.assertEqual(self.client.get(p).status_code, 200, p)
+
+    def test_who_really_uses_it(self):
+        gone, once, never = student("G", "Gone Girl"), student("O", "Once Only"), student("N", "Never Here")
+        User.objects.filter(pk__in=[gone.pk, once.pk, never.pk]).update(date_joined=NOW() - timedelta(days=30))
+        for d in (12, 11, 10):
+            hit(gone, d, 30)
+        DayLog.objects.create(user=gone, date=timezone.localdate() - timedelta(days=1), goal_minutes=60, excused=True)  # a sick note isn't a visit
+        hit(once, 20, 1)
+        hit(self.u, 0, 90)
+        names = lambda g: set(control.with_use().filter(control.groups()[g][1]).values_list("display_name", flat=True))  # noqa: E731
+        self.assertEqual(names("quiet"), {"Gone Girl"})
+        self.assertEqual(names("once"), {"Once Only", "Never Here"})
+        self.assertEqual((names("active"), names("studying")), ({"Uma One"}, {"Uma One"}))
+        g = control.with_use().get(pk=gone.pk)
+        self.assertEqual((g.days, g.studied), (3, 5400))
+
+    def test_announcement(self):
+        self.client.force_login(self.boss)
+        with patch("live.notify.tell") as t:
+            self.client.post("/control/announce/", {"text": "CAT on Friday", "push": "1"})
+        self.assertEqual({u.pk for u in t.call_args.args[0]}, {self.u.pk, self.v.pk})
+        self.client.force_login(self.v)
+        self.assertContains(self.client.get("/home/"), "CAT on Friday")

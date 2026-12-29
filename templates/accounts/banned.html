@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% load soma %}{% block title %}Locked · {{ APP_NAME }}{% endblock %}
+{% block body %}<div class="gate"><div class="side">{% korongo "judge" %}<h1>Your account is locked.</h1></div>
+<form method="post" action="{% url 'logout' %}">{% csrf_token %}<h2>Locked {{ request.user.ban_ends }}</h2>
+{% if request.user.ban_why %}<p><b>Reason:</b> {{ request.user.ban_why }}</p>{% endif %}
+<p class="mute">Your streaks, coins and notes are kept. If you think this is a mistake, talk to the admin.</p><button class="btn ghost wide">Log out</button></form></div>{% endblock %}

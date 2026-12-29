@@ -12,7 +12,7 @@ class LiveConsumer(AsyncJsonWebsocketConsumer):
 
     async def connect(self):
         user = self.scope["user"]
-        if not user.is_authenticated:
+        if not user.is_authenticated or (user.banned == "all" and not user.is_staff):
             return await self.close()
         notify.LOOP = asyncio.get_running_loop()
         self.group = group(user.pk)

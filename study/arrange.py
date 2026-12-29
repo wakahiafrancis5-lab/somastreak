@@ -165,7 +165,7 @@ def run(pk):
     notify.send(listeners, t="refresh")
     done = False
     try:
-        materials = sorted(course.materials.select_related("course"), key=name_key)
+        materials = sorted(course.materials.exclude(review="held").select_related("course"), key=name_key)
         head, tail = materials[:MOST], materials[MOST:]
         if len(head) > 1:
             rows = ai.reading_order(_describe(head), str(course))

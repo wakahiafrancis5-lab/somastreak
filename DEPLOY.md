@@ -35,16 +35,14 @@ SUPABASE_S3_REGION=
 SUPABASE_S3_ACCESS_KEY=
 SUPABASE_S3_SECRET_KEY=
 SUPABASE_BUCKET=materials
-ADMIN_USERNAME=admin
-ADMIN_PASSWORD=
 ```
 
    Make a `SECRET_KEY` with: `python -c "import secrets; print(secrets.token_urlsafe(50))"`
 
 3. **Settings > Networking > Generate Domain**. That's the link you share.
 4. **Settings > Deploy > Healthcheck Path**: `/healthz`. Keep replicas at 1: live updates travel inside one server. If you ever need more, add a Redis service in Railway and set `REDIS_URL`.
-5. Deploy. The log should say `File storage works`, `PowerPoint and Word converter: ready`, `Formula drawing: ready` and `Admin created`.
-6. Log in at `/admin/`, then delete `ADMIN_PASSWORD` from the variables.
+5. Deploy. The log should say `File storage works`, `PowerPoint and Word converter: ready`, `Formula drawing: ready` and `Admin account: ready`.
+6. Log in on the front page with the owner's reg number and password, then change the password under **Control room > Settings**. Forgot it later? Add a variable `RESET_ADMIN_PASSWORD` with a new one, let it redeploy, log in, then delete the variable.
 
 Every later `git push` redeploys and updates the database by itself.
 
@@ -58,6 +56,7 @@ Without the key everything else works. The Ask button hides, and checkpoints and
 
 - Each student gets 15 questions a day. Change it with `ASK_PER_DAY`.
 - "Go to" suggestions are made once per page and shared. Each student can trigger 25 new ones a day (`GOTO_PER_DAY`).
+- New posts are checked in batches of up to 8, one request each.
 - Quiz questions are made per 5 pages and shared by everyone, which saves quota. A student who has done them all gets a new set, at most 10 sets a day each (`QUIZ_SETS_PER_DAY`).
 - The free limit is shared by the whole class and resets at midnight Pacific time (10 or 11am in Kenya). See yours at https://aistudio.google.com/rate-limit.
 - If Google retires a model, set `GEMINI_MODELS=new-model-name`. No code change needed.

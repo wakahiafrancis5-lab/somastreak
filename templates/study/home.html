@@ -2,6 +2,8 @@
 {% block content %}
 <h1 class="sr">Today</h1>
 <div class="stack">
+  {% if banner %}<div class="card row bet"><span style="font-size:1.6rem">📢</span><p class="grow" style="overflow-wrap:anywhere">{{ banner }}</p></div>{% endif %}
+  {% if request.user.is_staff %}<a class="card row" href="{% url 'control' %}"><span style="font-size:1.6rem">🛡️</span><b class="grow">Control room</b>{% if queue %}<span class="pill bad">{{ queue }} post{{ queue|pluralize }} to check</span>{% else %}<span class="pill">all clear</span>{% endif %}</a>{% endif %}
   <div class="card row wrap" data-push="offer" hidden><span style="font-size:1.6rem">🔔</span><p class="grow small" data-push-text style="min-width:180px"></p><button class="btn sm" type="button" data-push-btn></button><button class="link" type="button" data-push-no>Not now</button></div>
   {% for n in nudges %}<div class="card row bet">{% avatar n.sender 44 %}<p class="grow"><b>{{ n.sender.first }} nudged you:</b> {{ n.text }}</p></div>{% endfor %}
   {% for c in challenges %}<a class="card row bet" href="{% url 'challenge' c.pk %}"><span style="font-size:1.8rem">⚔️</span><span class="grow"><b>{{ c.creator.first|default:"Someone" }} challenged {{ c.room.name }}</b><br><span class="small mute">{{ c.title }}, {{ c.ends|timeuntil }} left</span></span><span class="pill y">Answer</span></a>{% endfor %}

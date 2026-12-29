@@ -17,12 +17,11 @@ python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 python manage.py migrate
-python manage.py createsuperuser # your admin account
 python manage.py runserver
 ```
 
 - Students: http://localhost:8000. Enter a name and reg number.
-- Admin: http://localhost:8000/admin/. You can fix titles, reorder, hide or delete anything there.
+- Admin: log in on the front page with the owner's reg number (`OWNER_REG` in `config/settings.py`). It asks for a password. Then open **Control room**. The raw database editor is at `/admin/`.
 - Run the tests: `python manage.py test`
 
 ## Rules of the game
@@ -39,6 +38,8 @@ python manage.py runserver
 | Reading order | Sorted by name at once, then by AI, which reads how each file starts (`study/arrange.py`). Runs about half a minute after the last upload. Changing "order" on a material in the admin pins that course to your order. |
 | PDF reader | Pages are redrawn at every zoom level, with selectable text on top. Scans and photos have no text to select. |
 | Go to | Suggests the page a student needs next. Named tables, figures, equations and pages are matched at once (`study/indexer.py`, `study/goto.py`), here or in the course's other documents. Gemini adds the rest, once per page for everyone. 25 new pages a day each (`GOTO_PER_DAY`). |
+| Control room | Only for the owner (`accounts/control.py`). Who really uses the app, every student's activity, held and reported posts, warnings, bans, announcements and site switches. The owner still studies like everyone else. |
+| Post check | A new post is hidden until Gemini has looked inside (`study/review.py`). Study material appears by itself, anything else waits for the admin. If the AI is out, posts go up and are checked later. |
 | Checkpoints | A page counts as read after 10 seconds on screen. After about 5 pages, 3 questions pop up; 2 right passes. Failing or running away gets a remark. Nobody gets the same question twice unless they ask: when a student has used up a set, Gemini writes new ones from other angles, and near copies are thrown away. Questions come from the pages themselves (Gemini) or from students if there is no key. |
 | Ask Korongo | Sends the page being read and the question to Gemini. 15 a day each. See DEPLOY.md for the free key. |
 | Room challenges | Same questions for the whole room before a deadline. One answer each, faster wins ties, winner gets 20 coins. |
@@ -46,7 +47,7 @@ python manage.py runserver
 | Phone notifications | Nudges, challenges and new bets reach phones with the app closed, once a student taps "Turn on" on Today or Me. iPhones need the app added to the Home Screen first. No keys to set up. |
 | Online and last seen | Only people who share a study room see it. "Online" means the app is on their screen right now. Closing it or switching away ends it at once. |
 | Who sees progress | You, and anyone who shares a study room with you. Everyone else sees only your name, unless they pay 100 coins to peek until midnight (`PEEK_PRICE`). |
-| Uploads | PDF, PowerPoint, Word, JPG, PNG, WebP, up to 50 MB each. PowerPoint and Word become PDFs on the server through LibreOffice (`study/convert.py`), one at a time. Photos are shrunk in the browser first. Only logged-in users can open them. Three reports hide a material until an admin clears it. |
+| Uploads | PDF, PowerPoint, Word, JPG, PNG, WebP, up to 50 MB each. PowerPoint and Word become PDFs on the server through LibreOffice (`study/convert.py`), one at a time. Photos are shrunk in the browser first. Only logged-in users can open them. Three reports hide a material until the admin clears it in the control room. |
 
 ## Where to change things
 

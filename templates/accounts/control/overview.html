@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% load soma %}{% block title %}Control room · {{ APP_NAME }}{% endblock %}
+{% block content %}<div class="stack">{% include "accounts/control/tabs.html" %}
+<div class="badges num"><div class="badge"><span>🟢</span><b>{{ here }}</b>on the app now</div><div class="badge"><span>👋</span><b>{{ today.n }}</b>came today</div><div class="badge"><span>⏳</span><b>{{ minutes|hm }}</b>studied today, everyone</div><div class="badge"><span>📚</span><b>{{ posts }}</b>posts, {{ fresh }} this week</div></div>
+<section class="card stack tight"><h2>Last 14 days</h2><p class="small mute">People who opened the app each day.</p>
+<div class="days num" role="img" aria-label="People per day over the last 14 days">{% for d in days %}<div title="{{ d.date|date:'D j M' }}: {{ d.n }} came, {{ d.hard }} studied"><span>{{ d.n }}</span><i style="height:{{ d.h }}px"></i><span>{{ d.date|date:"j" }}</span></div>{% endfor %}</div></section>
+<section class="stack tight"><h2>Who is really using it</h2><div class="grid">{% for k,v in counts.items %}<a class="card row" href="{% url 'control_students' %}?group={{ k }}"><span class="grow">{{ v.0 }}</span><b class="disp num" style="font-size:1.5rem">{{ v.1 }}</b></a>{% endfor %}</div></section>
+<form class="card stack tight" method="post" action="{% url 'control_announce' %}">{% csrf_token %}<h2>📢 Announcement</h2><label class="small mute" for="an">Shows on everyone's front page until you clear it. Save it empty to remove it.</label><textarea id="an" name="text" maxlength="300">{{ site.banner }}</textarea>
+<label class="sw"><input type="checkbox" name="push" value="1">Also send it to phones now</label><button class="btn sm">Save</button></form>
+</div>{% endblock %}

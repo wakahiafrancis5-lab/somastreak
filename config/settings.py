@@ -59,6 +59,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "accounts.middleware.BanMiddleware",
     "accounts.middleware.PresenceMiddleware",
     "accounts.middleware.OnboardingMiddleware",
 ]
@@ -183,6 +184,11 @@ BEAT_MAX_GAP = 45        # a longer silence than this earns nothing
 IDLE_SECONDS = 300       # no scroll/tap/key for this long pauses the timer
 CHECK_EVERY = 5          # pages between checkpoints in the reader
 PAGE_READ_SECONDS = 10   # a page counts as read after this long on screen
+
+# The owner. This reg number logs in with a password and runs the site; everyone else keeps the quick login.
+# The first password is stored scrambled. Once it's changed in the app, this line no longer matters.
+OWNER_REG = os.environ.get("OWNER_REG", "CPE/3671/25")
+OWNER_FIRST_PASSWORD = "pbkdf2_sha256$1000000$rXVnK1dtNaADWNvsPjnJBF$Bbrz/+qhGVo2k+1gFZYSRKIyL9IL2Pw3gt+iMTv+PpE="
 
 # The AI helper. Everything works without a key: "Ask" hides and quizzes use questions written by students.
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()

@@ -18,10 +18,11 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from accounts.models import Site
 from live import notify
 from rooms.models import Challenge, Room
 
-from . import ai, arrange, checkpoints, game, goto, pages, services
+from . import ai, arrange, checkpoints, game, goto, pages, review, services
 from .convert import OFFICE, VERSION, ConversionError, to_pdf
 from .forms import CourseFields, ExamForm, QuestionForm, UploadForm, fingerprint
 from .models import Checkpoint, Course, Exam, Material, MaterialFile, MaterialProgress, Question, clean_code
@@ -59,7 +60,8 @@ def home(request):
         e.days = (e.date - today).days
     nudges = list(u.nudges_in.filter(seen=False).select_related("sender")[:5])
     u.nudges_in.filter(pk__in=[n.pk for n in nudges]).update(seen=True)
-    visible = Material.objects.visible_to(u)
+    visible = Material.objects.on_shelf(u)
+    review.if_needed()
     resume = u.reading.filter(done=False, material__in=visible).select_related("material__course").first()
     if not resume:
         fresh = visible.filter(course__in=u.courses.all()).exclude(progress__user=u, progress__done=True)
@@ -71,6 +73,7 @@ def home(request):
         "courses": _with_progress(u, u.courses.all()), "rooms": Room.objects.filter(pk__in=u.rooms.all()).annotate(n=Count("members")).order_by("-created"),
         "challenges": Challenge.objects.filter(room__members=u, settled=False, ends__gt=timezone.now()).exclude(
             entries__in=u.challenge_entries.filter(finished__isnull=False)).select_related("room", "creator").distinct()[:4],
+        "banner": Site.now().banner, "queue": review.queue().count() if u.is_staff else 0,
         "week": services.heatmap(u, 1)[0], "tomorrow_goal": u.goal_minutes if u.goal_minutes != log.goal_minutes else None,
     })
 
@@ -90,6 +93,9 @@ def _with_progress(u, courses):
 def units(request):
     u = request.user
     form = CourseFields(request.POST or None)
+    if request.method == "POST" and (why := posting_block(u)) and not Course.objects.filter(code=clean_code(request.POST.get("code"))).exists():
+        messages.error(request, why)  # joining a course is fine, opening a new shelf counts as posting
+        return redirect("units")
     if request.method == "POST" and form.is_valid():
         c, new = Course.shelf(form.cleaned_data["code"], form.cleaned_data["course_title"], u)
         u.courses.add(c)
@@ -120,7 +126,8 @@ def enrol(request, pk):
 def unit(request, pk):
     c = get_object_or_404(Course, pk=pk)
     arrange.if_needed(c)
-    everything = c.materials.visible_to(request.user)
+    review.if_needed()
+    everything = c.materials.on_shelf(request.user)
     counts = dict(everything.order_by().values_list("kind").annotate(Count("pk")))
     kinds = [(v, label, counts[v]) for v, label in Material.Kind.choices if v in counts]
     kind = request.GET.get("kind", "")
@@ -154,7 +161,7 @@ def arrange_now(request, pk):
 def library(request):
     """No filters: one shelf per course. With a search: a flat list of matches."""
     u = request.user
-    visible = Material.objects.visible_to(u)
+    visible = Material.objects.on_shelf(u)
     q, kind = request.GET.get("q", "").strip(), request.GET.get("kind", "")
     kind = kind if kind in Material.Kind.values else ""
     ctx = {"q": q, "kind": kind, "kinds": Material.Kind.choices, "total": visible.count()}
@@ -181,6 +188,15 @@ def my_posts(request):
     return render(request, "study/my_posts.html", {"page": Paginator(mats, 40).get_page(request.GET.get("page"))})
 
 
+def posting_block(user):
+    """Why this student can't post right now, or nothing."""
+    if user.is_staff:
+        return ""
+    if user.banned:
+        return f"You can't post {user.ban_ends}. {('Reason: ' + user.ban_why) if user.ban_why else ''}".strip()
+    return "" if Site.now().posting else "The admin has paused new posts for now. Reading and everything else still works."
+
+
 def _file_away(user, course, d, titles, kinds, join, replace=False):
     """Turn uploaded files into materials. Returns titles in three lists: added, already there, refreshed."""
     groups, photos = [], None
@@ -195,7 +211,7 @@ def _file_away(user, course, d, titles, kinds, join, replace=False):
             groups.append(photos)
         else:
             groups.append({"title": title, "kind": kind, "files": [f]})
-    added, skipped, updated = [], [], []
+    added, skipped, updated, state = [], [], [], review.state_for(user)
     for g in groups:
         for f in g["files"]:
             f.sha = fingerprint(f)
@@ -232,12 +248,12 @@ def _file_away(user, course, d, titles, kinds, join, replace=False):
                     MaterialFile.objects.create(material=old, file=f, mime=mime, sha=sha, converter=version)
                     stale = before.file.name
                     before.delete()
-                    Material.objects.filter(pk=old.pk).update(gist=None)
+                    Material.objects.filter(pk=old.pk).update(gist=None, **state)
                 before.file.storage.delete(stale)
                 updated.append(old.title)
                 continue
         with transaction.atomic():
-            m = Material.objects.create(course=course, title=g["title"][:140], kind=g["kind"], uploader=user)
+            m = Material.objects.create(course=course, title=g["title"][:140], kind=g["kind"], uploader=user, **state)
             for i, (f, mime, sha, version) in enumerate(ready):
                 MaterialFile.objects.create(material=m, file=f, mime=mime, sha=sha, order=i, converter=version)
         added.append(m.title)
@@ -251,6 +267,11 @@ def upload(request):
     here = Course.objects.filter(pk=int_or(request.GET.get("unit"), 0)).first()
     form = UploadForm(request.POST or None, request.FILES or None,
                       initial={"code": here.code, "course_title": here.title} if here else None)
+    if request.method == "POST" and (why := posting_block(u)):
+        if wants_json:
+            return JsonResponse({"error": why}, status=403)
+        messages.error(request, why)
+        return redirect("upload")
     if request.method == "POST" and form.is_valid():
         d = form.cleaned_data
         course, new = Course.shelf(d["code"], d["course_title"], u)
@@ -276,10 +297,17 @@ def upload(request):
             earns = services.today_log(u).uploads < game.UPLOAD_DAILY_XP_CAP
             celebrate(request, services.record(u, "uploads", game.XP_UPLOAD if earns else 0))
         url = reverse("unit", args=[course.pk])
+        begins = review.state_for(u)["review"]
+        if begins == "checking" and (added or updated):
+            review.start()
+        line = {"checking": "I'm having a quick look inside first. Classmates see it in about a minute.",
+                "held": "The admin approves every post right now. It shows once that's done."}.get(begins) or random.choice(POSTED)
+        if begins == "held" and added:
+            review.tell_admins(f"{len(added)} new post{'s' if len(added) > 1 else ''} to approve", f"{u.first} posted to {course.code}.")
         if wants_json:
-            return JsonResponse({"added": added, "skipped": skipped, "updated": updated, "url": url, "shelf": str(course), "say": random.choice(POSTED)})
+            return JsonResponse({"added": added, "skipped": skipped, "updated": updated, "url": url, "shelf": str(course), "say": line})
         if added:
-            messages.success(request, f"{len(added)} posted to {course.code}. {random.choice(POSTED)}")
+            messages.success(request, f"{len(added)} posted to {course.code}. {line}")
         if updated:
             messages.success(request, f"Refreshed with a clearer copy: {', '.join(updated)}")
         if skipped:
@@ -288,7 +316,7 @@ def upload(request):
     if request.method == "POST" and wants_json:
         return JsonResponse({"error": " ".join(e for errs in form.errors.values() for e in errs)}, status=400)
     return render(request, "study/upload.html", {
-        "form": form, "max_mb": settings.MAX_UPLOAD_MB, "max_files": settings.MAX_FILES_PER_MATERIAL,
+        "form": form, "blocked": posting_block(u), "max_mb": settings.MAX_UPLOAD_MB, "max_files": settings.MAX_FILES_PER_MATERIAL,
         "kinds": Material.Kind.choices, "codes": list(Course.objects.values("code", "title"))})
 
 
@@ -344,6 +372,8 @@ def material_action(request, pk, action):
         else:
             m.thanks.add(u)
     elif action == "report":
+        if not m.reports.exists():
+            review.tell_admins("A post was reported", f"{m.title}, {m.course.code}")
         m.reports.add(u)
         if m.reports.count() >= settings.REPORTS_TO_HIDE:
             Material.objects.filter(pk=pk).update(hidden=True)
@@ -362,9 +392,7 @@ def material_action(request, pk, action):
             return redirect("unit", m.course_id)
     elif action == "delete" and (m.uploader_id == u.pk or u.is_staff):
         course = m.course_id
-        for f in m.files.all():
-            f.file.delete(save=False)
-        m.delete()
+        review.delete(m)
         messages.success(request, "Deleted. You can post it again any time.")
         if request.POST.get("back") == "mine":
             return redirect("my_posts")
@@ -557,6 +585,9 @@ def answer(request, pk):
 def add_question(request, pk):
     c = get_object_or_404(Course, pk=pk)
     form = QuestionForm(request.POST or None)
+    if why := posting_block(request.user):
+        messages.error(request, why)
+        return redirect("unit", pk)
     if request.method == "POST" and form.is_valid():
         q = form.save(commit=False)
         q.course, q.author = c, request.user

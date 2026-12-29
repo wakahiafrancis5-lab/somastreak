@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% block title %}Control settings · {{ APP_NAME }}{% endblock %}
+{% block content %}<div class="stack">{% include "accounts/control/tabs.html" %}
+<div class="cols"><form method="post" class="card">{% csrf_token %}<h2>Site switches</h2>
+<label class="sw"><input type="checkbox" name="posting" value="1" {% if site.posting %}checked{% endif %}><span class="grow"><b>Students can post</b><br><span class="small mute">Off stops all new notes and quiz questions. Reading goes on.</span></span></label>
+<label class="sw"><input type="checkbox" name="hold_all" value="1" {% if site.hold_all %}checked{% endif %}><span class="grow"><b>I approve every post</b><br><span class="small mute">Nothing shows until you say so. The AI is skipped.</span></span></label>
+<label class="sw"><input type="checkbox" name="signups" value="1" {% if site.signups %}checked{% endif %}><span class="grow"><b>New students can join</b><br><span class="small mute">Off keeps strangers out, and stops banned people from coming back with another reg number.</span></span></label>
+<p class="small mute" style="margin:8px 0 12px">AI check on posts: {% if ai_on %}on{% else %}off, because GEMINI_API_KEY isn't set{% endif %}.</p><button class="btn">Save</button></form>
+<form method="post" class="card stack tight" id="password">{% csrf_token %}<input type="hidden" name="do" value="password"><h2>🔑 Change password</h2>
+<div><label for="p0">Current password</label><input id="p0" type="password" name="old_password" autocomplete="current-password" required>{% for e in form.old_password.errors %}<p class="err">{{ e }}</p>{% endfor %}</div>
+<div><label for="p1">New password</label><input id="p1" type="password" name="new_password1" autocomplete="new-password" minlength="8" required>{% for e in form.new_password1.errors %}<p class="err">{{ e }}</p>{% endfor %}</div>
+<div><label for="p2">New password again</label><input id="p2" type="password" name="new_password2" autocomplete="new-password" required>{% for e in form.new_password2.errors %}<p class="err">{{ e }}</p>{% endfor %}</div>
+<button class="btn sm">Change it</button><p class="small mute">Every other device gets logged out.</p></form></div>
+</div>{% endblock %}

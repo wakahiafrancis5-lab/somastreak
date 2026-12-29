@@ -11,9 +11,11 @@
   <div class="card stack tight"><p><b class="num" id="readcount">{{ p.pages_read|length }}</b> of <b class="num" id="pagecount">{{ p.pages|default:"?" }}</b> pages properly read</p>
   {% if can_check %}<p class="small mute">Checkpoints: a few questions on what you just read.</p><div class="tabs" id="checks"></div>{{ checks|json_script:"checkstate" }}{% endif %}</div>
   <form method="post" action="{% url 'material_action' m.pk 'done' %}">{% csrf_token %}<button class="btn {% if not p.done %}green{% else %}ghost{% endif %} wide">{% if p.done %}Mark as not done{% else %}Done with this one{% endif %}</button></form>
+  {% if m.hidden %}<p>{% include "partials/post_state.html" %} <span class="small mute">Only you{% if m.uploader_id != request.user.pk %} and whoever posted it{% endif %}{% if not request.user.is_staff %} and the admin{% endif %} can open this.</span></p>{% endif %}
   <p class="small mute">Shared by {{ m.uploader.first|default:"someone" }} for {{ m.course.code }}.</p>
   <div class="row wrap">
     <form method="post" action="{% url 'material_action' m.pk 'thanks' %}">{% csrf_token %}<button class="btn ghost sm">{% if thanked %}❤️ Thanked{% else %}🤍 Say thanks{% endif %} ({{ m.n_thanks }})</button></form>
+    {% if request.user.is_staff %}<form method="post" action="{% url 'control_post' m.pk %}">{% csrf_token %}<input type="hidden" name="do" value="{% if m.hidden %}approve{% else %}hold{% endif %}"><button class="btn ghost sm">{% if m.hidden %}✅ Let it through{% else %}🙈 Take it down{% endif %}</button></form>{% endif %}
     {% if m.uploader_id == request.user.pk or request.user.is_staff %}<form method="post" action="{% url 'material_action' m.pk 'delete' %}" data-confirm="Delete this for everyone? It can't be undone.">{% csrf_token %}<button class="btn ghost sm">🗑️ Delete</button></form>
     {% else %}<form method="post" action="{% url 'material_action' m.pk 'report' %}" data-confirm="Report this as wrong, stolen or leaked?">{% csrf_token %}<button class="link">Report a problem</button></form>{% endif %}</div>
 </div>

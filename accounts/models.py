@@ -51,6 +51,11 @@ class User(AbstractUser):
     here_until = models.DateTimeField(null=True, blank=True, editable=False)
     here_tab = models.CharField(max_length=20, blank=True, editable=False)  # the open page that said "I'm here" last
 
+    # Set by the admin. "post" stops posting only, "all" shuts them out. No end date means until the admin lifts it.
+    ban = models.CharField(max_length=4, blank=True, default="", choices=[("", "none"), ("post", "can't post"), ("all", "locked out")])
+    ban_until = models.DateTimeField(null=True, blank=True)
+    ban_why = models.CharField(max_length=300, blank=True)
+
     color = models.CharField(max_length=7, default=COLORS[0])
     hat = models.CharField(max_length=20, default="cap", blank=True)
     owned = models.JSONField(default=list, blank=True)
@@ -65,6 +70,18 @@ class User(AbstractUser):
     @property
     def first(self):
         return self.name.split()[0] if self.name.split() else self.name
+
+    @property
+    def banned(self):
+        """'post', 'all' or '' as of now."""
+        return "" if self.ban_until and self.ban_until <= timezone.now() else self.ban
+
+    @property
+    def ban_ends(self):
+        if not self.ban_until:
+            return "until the admin lifts it"
+        t = timezone.localtime(self.ban_until)
+        return f"until {t.day} {t:%b at %H:%M}"
 
     @property
     def live_streak(self):
@@ -150,3 +167,30 @@ class Peek(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["viewer", "target", "date"], name="one_peek_a_day")]
+
+
+class Notice(models.Model):
+    """A message from the admin to one student. It pops up until they press the button."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="notices")
+    kind = models.CharField(max_length=5, default="info", choices=[("warn", "warning"), ("ban", "ban"), ("info", "note")])
+    text = models.CharField(max_length=500)
+    by = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name="+")
+    created = models.DateTimeField(auto_now_add=True)
+    seen = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-pk"]
+
+
+class Site(models.Model):
+    """The admin's switches. There is only ever one row."""
+
+    signups = models.BooleanField(default=True)
+    posting = models.BooleanField(default=True)
+    hold_all = models.BooleanField(default=False)
+    banner = models.CharField(max_length=300, blank=True)
+
+    @classmethod
+    def now(cls):
+        return cls.objects.get_or_create(pk=1)[0]

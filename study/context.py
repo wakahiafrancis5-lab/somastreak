@@ -11,4 +11,6 @@ def app(request):
         # A background refresh must not swallow pop-ups meant for the visible page.
         refresh = request.headers.get("X-Refresh")
         ctx["events"] = [] if refresh else request.session.pop("events", [])
+        if not refresh and not request.path.startswith("/control/"):
+            ctx["notice"] = u.notices.filter(seen=None).order_by("pk").first()
     return ctx

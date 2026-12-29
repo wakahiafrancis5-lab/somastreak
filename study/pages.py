@@ -77,6 +77,18 @@ def first_words(material, limit=1100):
     return " ".join(out.replace("\x00", "").split())[:limit]
 
 
+def sample(material):
+    """Text from the start, middle and end, so junk can't hide behind a decent first page. Empty for photos and scans."""
+    every = page_map(material)
+    n, out = len(every), []
+    for i, most in dict([(0, 700), (1, 400), (n // 2, 500), (n - 1, 300)]).items():
+        if 0 <= i < n and every[i][0].mime == "application/pdf":
+            text = _reader(_local(every[i][0])).pages[every[i][1]].extract_text() or ""
+            if text := " ".join(text.replace("\x00", "").split())[:most]:
+                out.append(f"[page {i + 1} of {n}] {text}")
+    return "\n".join(out)
+
+
 def blocks(total):
     """[(first, last), ...] page ranges between checkpoints. A short tail joins the block before it."""
     size = settings.CHECK_EVERY

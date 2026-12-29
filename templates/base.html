@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="{% static 'img/icon-192.png' %}">
 <link rel="manifest" href="{% url 'manifest' %}">
 </head>
-<body data-csrf="{{ csrf_token }}"{% if request.user.is_authenticated %} data-ping="{% url 'ping' %}" data-live{% endif %}>
+<body data-csrf="{{ csrf_token }}"{% if request.user.is_authenticated and not quiet %} data-ping="{% url 'ping' %}" data-live{% endif %}>
 {% block body %}
 <div class="shell">
   {% with n=request.resolver_match.url_name %}
@@ -26,6 +26,7 @@
     <a class="item" href="{% url 'people' %}" {% if n == "people" or n == "person" %}aria-current="page"{% endif %}><i>🏆</i>People</a>
     <a class="item desk" href="{% url 'shop' %}" {% if n == "shop" %}aria-current="page"{% endif %}><i>🛍️</i>Shop</a>
     <a class="item" href="{% url 'profile' %}" {% if n == "profile" %}aria-current="page"{% endif %}><i>🪶</i>Me</a>
+    {% if request.user.is_staff %}<a class="item desk" href="{% url 'control' %}" {% if n|slice:":7" == "control" %}aria-current="page"{% endif %}><i>🛡️</i>Control</a>{% endif %}
     <div class="foot">
       <form method="post" action="{% url 'logout' %}" data-logout>{% csrf_token %}<button class="link">Log out</button></form>
     </div>
@@ -46,8 +47,10 @@
 <div class="toasts" role="status">{% for m in messages %}<div class="toast {{ m.tags }}">{{ m }}</div>{% endfor %}</div>
 <div class="notes" id="notes" popover="manual" role="alert"></div>
 <dialog class="party" aria-labelledby="party-t">{% korongo "happy" request.user.hat|default:"cap" request.user.color|default:"#ffc21a" %}<h2 id="party-t"></h2><p class="mute" id="party-p"></p><button class="btn wide" style="margin-top:18px" autofocus>Keep going</button></dialog>
+{% if notice and not quiet %}<dialog class="party" id="notice" aria-labelledby="notice-t"><p style="font-size:2.6rem">{% if notice.kind == "warn" %}⚠️{% elif notice.kind == "ban" %}⛔{% else %}📌{% endif %}</p><h2 id="notice-t">{% if notice.kind == "warn" %}Warning from the admin{% elif notice.kind == "ban" %}You can't post for now{% else %}A note from the admin{% endif %}</h2><p style="white-space:pre-line;margin:10px 0 18px;overflow-wrap:anywhere">{{ notice.text }}</p><form method="post" action="{% url 'notice_seen' notice.pk %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><button class="btn wide">I understand</button></form></dialog>
+<script>(()=>{const n=document.getElementById("notice");n.addEventListener("cancel",e=>e.preventDefault());n.showModal()})()</script>{% endif %}
 {{ events|default:""|json_script:"events" }}
-<script src="{% static 'js/app.js' %}"></script>{% if request.user.is_authenticated %}<script src="{% static 'js/live.js' %}"></script>{% endif %}
+<script src="{% static 'js/app.js' %}"></script>{% if request.user.is_authenticated and not quiet %}<script src="{% static 'js/live.js' %}"></script>{% endif %}
 {% block scripts %}{% endblock %}
 </body>
 </html>

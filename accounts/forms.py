@@ -15,6 +15,9 @@ class JoinForm(forms.Form):
                           widget=forms.PasswordInput(attrs={"inputmode": "numeric", "placeholder": "••••",
                                                             "autocomplete": "current-password"}))
 
+    password = forms.CharField(required=False, max_length=128, strip=False, label="Password",
+                               widget=forms.PasswordInput(attrs={"autocomplete": "current-password"}))
+
     def clean_name(self):
         return " ".join(self.cleaned_data["name"].split())
 

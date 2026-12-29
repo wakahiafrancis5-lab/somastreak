@@ -5,7 +5,7 @@
   window.csrf = document.body.dataset.csrf;
 
   // Pop-ups: goals, quests, badges and levels, one at a time.
-  const party = $("dialog.party");
+  const party = $("dialog.party:not(#notice)");
   const queue = [];
   const calm = matchMedia("(prefers-reduced-motion:reduce)").matches;
   function confetti() {
@@ -23,7 +23,7 @@
     setTimeout(() => box.remove(), 4200);
   }
   function next() {
-    if (party.open || !queue.length) return;
+    if (party.open || $("#notice[open]") || !queue.length) return;
     const e = queue.shift();
     $("#party-t").textContent = e.title;
     $("#party-p").textContent = e.text;
